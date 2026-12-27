@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { endpointHost } from '../../shared/aiEndpoint';
+import { endpointHost, sameServer } from '../../shared/aiEndpoint';
 import type { AiEndpoint, AiProvider, Background, SettingsPatch, Theme } from '../../shared/types';
 import { api } from '../api';
 import { BrandMark, Icon } from '../components/Icon';
@@ -100,13 +100,13 @@ function EndpointForm({ id, name, api: apiName, current, onClose }: { id: AiProv
           autoComplete="off"
           spellCheck={false}
           disabled={busy}
-          placeholder={current?.hasKey ? 'Leave empty to keep the saved key' : 'Only if the server asks for one'}
+          placeholder={current?.hasKey && sameServer(current.url, url) ? 'Leave empty to keep the saved key' : 'Only if the server asks for one'}
           value={key}
           onChange={(e) => setKey(e.target.value)}
         />
       </label>
       <p className="sy-note">
-        Works with any server that speaks the {apiName} API. File names, paths and sizes go to this server instead of {name}. Your official {name} key is never sent to it.
+        Works with any server that speaks the {apiName} API. File names, paths, sizes and dates go to this server instead of {name}. Your official {name} key is never sent to it.
       </p>
       {error && (
         <p className="sy-form-err" role="alert">
@@ -396,7 +396,7 @@ export default function Settings() {
           ))}
           <p className="sy-privacy" style={{ margin: '8px 0 0' }}>
             <Icon name="shield" />
-            Only file names, paths and sizes are shared — never file contents.
+            Only file names, paths, sizes and dates are shared — never file contents.
           </p>
         </section>
 

@@ -19,7 +19,7 @@ const PROVIDERS: Record<AiProvider, { name: string; keyUrl: string; placeholder:
 };
 
 const SUGGESTIONS = ['What can I safely delete?', 'Why is my disk so full?', "Which large files haven't I used in a year?"];
-const PRIVACY = 'Only file names, paths and sizes are shared — never file contents.';
+const PRIVACY = 'Only file names, paths, sizes and dates are shared — never file contents.';
 const LARGE_MIN = 500 * 1024 * 1024;
 
 const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -163,6 +163,7 @@ export default function Assistant() {
       toast(`Add your ${PROVIDERS[provider].name} key first`, 'err');
       return;
     }
+    const destination = { provider, url: settings?.aiEndpoints[provider]?.url };
     setText('');
     push({ role: 'user', text: q });
     setAsking(true);
@@ -173,7 +174,7 @@ export default function Assistant() {
         disk: disk ? { total: disk.total, free: disk.free } : undefined,
         largeFiles: await getLargeFiles(),
       };
-      const advice = await api.askAi(q, context);
+      const advice = await api.askAi(q, context, destination);
       push({ role: 'ai', advice });
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'The assistant could not answer';

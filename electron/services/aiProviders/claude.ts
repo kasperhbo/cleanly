@@ -40,15 +40,18 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
     messages: [{ role: 'user' as const, content: req.user }],
   };
 
+  // the SDK's own timeout stops counting once the headers arrive; this one also covers the body
+  const signal = AbortSignal.timeout(CUSTOM_TIMEOUT_MS);
   let response;
   try {
     try {
-      response = await client.messages.create({ ...params, output_config: { format: { type: 'json_schema', schema: ADVICE_SCHEMA } } });
+      response = await client.messages.create({ ...params, output_config: { format: { type: 'json_schema', schema: ADVICE_SCHEMA } } }, { signal });
     } catch (err) {
       if (!(err instanceof Anthropic.APIError) || !rejectsSchema(err.status)) throw err;
-      response = await client.messages.create(params);
+      response = await client.messages.create(params, { signal });
     }
   } catch (err) {
+    if (signal.aborted) throw connectionError(endpoint.url, true);
     if (err instanceof Anthropic.APIConnectionError) {
       throw connectionError(endpoint.url, err instanceof Anthropic.APIConnectionTimeoutError);
     }

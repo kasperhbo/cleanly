@@ -15,7 +15,6 @@ function isLoopback(hostname: string): boolean {
  */
 export function normalizeEndpointUrl(provider: AiProvider, raw: string): string {
   const text = raw.trim();
-  if (text.length > MAX_URL) throw new Error('That endpoint address is too long.');
   let url: URL;
   try {
     url = new URL(text);
@@ -32,9 +31,11 @@ export function normalizeEndpointUrl(provider: AiProvider, raw: string): string 
   if (url.search || url.hash) throw new Error('Remove everything after ? or # from the address.');
 
   let path = url.pathname.replace(/\/+$/, '');
-  if (provider === 'claude') path = path.replace(/\/messages$/, '').replace(/\/v1$/, '');
-  else path = path.replace(/\/chat\/completions$/, '') || '/v1';
-  return url.origin + path;
+  if (provider === 'claude') path = path.replace(/(\/+v1(\/+messages)?)+$/, '');
+  else path = path.replace(/(\/+chat\/+completions)+$/, '') || '/v1';
+  const base = url.origin + path;
+  if (base.length > MAX_URL) throw new Error('That endpoint address is too long.');
+  return base;
 }
 
 export function checkModel(raw: string): string {
@@ -42,6 +43,15 @@ export function checkModel(raw: string): string {
   if (!model) throw new Error('Enter the model name the server uses.');
   if (model.length > MAX_MODEL || /[\s\p{Cc}]/u.test(model)) throw new Error('That does not look like a valid model name.');
   return model;
+}
+
+/** True when both addresses are on one server, so a key saved for `a` may also be used for `b`. */
+export function sameServer(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b.trim()).origin;
+  } catch {
+    return false;
+  }
 }
 
 /** "localhost:11434": how an endpoint is named in the interface and in error messages. */

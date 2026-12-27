@@ -128,7 +128,7 @@ const handlers: Handlers = {
   },
   setApiKey: (provider, key) => setApiKey(provider, key),
   setAiEndpoint: (provider, endpoint) => setAiEndpoint(provider, endpoint),
-  askAi: (question, context) => askAi(question, context),
+  askAi: (question, context, destination) => askAi(question, context, destination),
   tipsProfile: () => getTipsProfile(),
   startTip: async (req) => {
     const checkout = await createTipCheckout(req);

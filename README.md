@@ -36,7 +36,7 @@ Cleaning tools should never cost you a file. Cleanly is built around a few hard 
 ## Privacy
 
 - Scanning happens entirely on your computer.
-- The Assistant is optional. When you use it, only file **names, paths and sizes** are sent to the provider you chose — never file contents. If you set a custom endpoint in Settings, they go to that server instead. It must use HTTPS unless it runs on your own computer, and it never receives the key you saved for the official service. API keys are encrypted with your system's keychain (Electron `safeStorage`).
+- The Assistant is optional. When you use it, only file **names, paths, sizes and dates** are sent to the provider you chose — never file contents. If you set a custom endpoint in Settings, they go to that server instead. It must use HTTPS unless it runs on your own computer, and it never receives the key you saved for the official service. API keys are encrypted with your system's keychain (Electron `safeStorage`).
 - No analytics or tracking in the app.
 
 ## First launch
