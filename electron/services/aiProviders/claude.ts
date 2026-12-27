@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { CLAUDE_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
@@ -6,6 +6,16 @@ import type { Endpoint } from '../settings';
 import { ADVICE_SCHEMA, connectionError, CUSTOM_TIMEOUT_MS, extractJson, rejectsSchema, statusError } from './compat';
 
 const OFFICIAL_URL = 'https://api.anthropic.com';
+
+/**
+ * The SDK takes settings the caller leaves out from ANTHROPIC_* environment variables, which other tools may have set.
+ * The address and tokens are always passed in. Extra headers have no option to turn them off, and could carry another
+ * service's credentials or replace the user's key, so that variable is removed from this process.
+ */
+function createClient(options: ClientOptions & { apiKey: string; authToken: null; baseURL: string }): Anthropic {
+  delete process.env.ANTHROPIC_CUSTOM_HEADERS;
+  return new Anthropic(options);
+}
 
 function friendlyError(err: unknown): Error {
   if (err instanceof Anthropic.AuthenticationError) return new Error('Your Claude API key was rejected. Check it in Settings.');
@@ -21,7 +31,7 @@ function friendlyError(err: unknown): Error {
 }
 
 async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<unknown> {
-  const client = new Anthropic({
+  const client = createClient({
     // never empty: without a key the SDK would look for Anthropic credentials on this computer
     apiKey: endpoint.key ?? 'not-needed',
     authToken: null,
@@ -68,8 +78,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
 export async function askClaude(req: ProviderRequest): Promise<unknown> {
   if (req.endpoint) return askCompatible(req.endpoint, req);
 
-  // baseURL and authToken are always set: left out, the SDK takes them from ANTHROPIC_* environment variables.
-  const client = new Anthropic({ apiKey: req.apiKey, authToken: null, baseURL: OFFICIAL_URL, timeout: 60_000, maxRetries: 1 });
+  const client = createClient({ apiKey: req.apiKey, authToken: null, baseURL: OFFICIAL_URL, timeout: 60_000, maxRetries: 1 });
 
   let response;
   try {

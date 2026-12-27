@@ -59,6 +59,7 @@ function EndpointForm({ id, name, api: apiName, current, onClose }: { id: AiProv
   return (
     <form
       className="sy-endpoint rise"
+      onChange={() => setError('')}
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) void save();
