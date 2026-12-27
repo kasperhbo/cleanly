@@ -12,7 +12,7 @@ import {
   type SystemInfo,
   type Theme,
 } from '../shared/types';
-import { askAi } from './services/ai';
+import { askAi, setAiEndpoint } from './services/ai';
 import { listApps, uninstallApp } from './services/apps';
 import { getDisk, listDisks } from './services/disk';
 import { getFileIcons } from './services/icons';
@@ -127,6 +127,7 @@ const handlers: Handlers = {
     return next;
   },
   setApiKey: (provider, key) => setApiKey(provider, key),
+  setAiEndpoint: (provider, endpoint) => setAiEndpoint(provider, endpoint),
   askAi: (question, context) => askAi(question, context),
   tipsProfile: () => getTipsProfile(),
   startTip: async (req) => {

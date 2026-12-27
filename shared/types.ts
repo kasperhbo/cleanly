@@ -119,8 +119,24 @@ export type Background = 'mist' | 'grid' | 'dots' | 'grain';
 /** 'system' follows the OS light/dark setting live */
 export type Theme = 'light' | 'dark' | 'system';
 
+/** A server that speaks the provider's API: a gateway, a proxy or a local model. */
+export interface AiEndpoint {
+  url: string;
+  model: string;
+  hasKey: boolean;
+}
+
+export interface AiEndpointInput {
+  url: string;
+  model: string;
+  /** left out = keep the key saved for this same server, if there is one */
+  key?: string;
+}
+
 export interface Settings {
   aiProvider: AiProvider;
+  /** a provider listed here uses its custom endpoint instead of the official service */
+  aiEndpoints: Partial<Record<AiProvider, AiEndpoint>>;
   hasClaudeKey: boolean;
   hasOpenAiKey: boolean;
   background: Background;
@@ -128,6 +144,9 @@ export interface Settings {
   largeFileMinMb: number;
   confirmBeforeClean: boolean;
 }
+
+/** The fields setSettings accepts. Keys and endpoints have their own calls. */
+export type SettingsPatch = Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>>;
 
 /** What the assistant may see: names, paths and sizes only, never file contents. */
 export interface AiContext {
@@ -141,6 +160,8 @@ export interface AiAdvice {
   answer: string;
   suggestions: { path: string; verdict: 'safe' | 'review' | 'keep'; reason: string }[];
   provider: AiProvider;
+  /** "model · host" when a custom endpoint answered */
+  via?: string;
 }
 
 export interface TipsProfile {
@@ -197,8 +218,10 @@ export interface CleanlyApi {
   uninstallApp(id: string): Promise<{ ok: boolean; message: string }>;
   protection(): Promise<ProtectionStatus>;
   getSettings(): Promise<Settings>;
-  setSettings(patch: Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey'>>): Promise<Settings>;
+  setSettings(patch: SettingsPatch): Promise<Settings>;
   setApiKey(provider: AiProvider, key: string | null): Promise<Settings>;
+  /** tests the endpoint and saves it only if it answers; null goes back to the official service */
+  setAiEndpoint(provider: AiProvider, endpoint: AiEndpointInput | null): Promise<Settings>;
   askAi(question: string, context: AiContext): Promise<AiAdvice>;
   tipsProfile(): Promise<TipsProfile>;
   startTip(req: TipRequest): Promise<{ url: string }>;
@@ -211,7 +234,7 @@ export interface CleanlyApi {
 export const API_METHODS = [
   'system', 'disk', 'disks', 'fileIcons', 'scanJunk', 'cleanJunk', 'scanSpaces', 'scanLargeFiles', 'scanDuplicates', 'trashPaths',
   'revealPath', 'startupItems', 'setStartupItem', 'installedApps', 'uninstallApp', 'protection', 'getSettings',
-  'setSettings', 'setApiKey', 'askAi', 'tipsProfile', 'startTip', 'sendFeedback', 'openExternal',
+  'setSettings', 'setApiKey', 'setAiEndpoint', 'askAi', 'tipsProfile', 'startTip', 'sendFeedback', 'openExternal',
 ] as const satisfies readonly Exclude<keyof CleanlyApi, 'onProgress'>[];
 
 export type ApiMethod = (typeof API_METHODS)[number];

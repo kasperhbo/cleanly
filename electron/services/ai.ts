@@ -1,12 +1,16 @@
 import os from 'node:os';
-import type { AiAdvice, AiContext, AiProvider } from '../../shared/types';
+import { endpointHost } from '../../shared/aiEndpoint';
+import type { AiAdvice, AiContext, AiEndpointInput, AiProvider, Settings } from '../../shared/types';
 import { askClaude } from './aiProviders/claude';
 import { askOpenAi } from './aiProviders/openai';
-import { getApiKey, getSettings } from './settings';
+import { getApiKey, getEndpoint, getSettings, prepareEndpoint, saveEndpoint, type Endpoint } from './settings';
 
 /** What every provider receives. Providers return the raw parsed JSON; this module validates it. */
 export interface ProviderRequest {
+  /** the official key; unused when `endpoint` is set */
   apiKey: string;
+  /** a custom endpoint, with its own model and key */
+  endpoint?: Endpoint;
   system: string;
   user: string;
 }
@@ -145,14 +149,28 @@ function parseAdvice(raw: unknown, known: Set<string>, provider: AiProvider): Ai
   return { answer: raw.answer.trim(), suggestions, provider };
 }
 
+const TEST_SYSTEM = 'This is a connection test. Reply with this JSON object and nothing else: {"answer": "ok", "suggestions": []}';
+
+const ask = (provider: AiProvider, req: ProviderRequest) => (provider === 'claude' ? askClaude(req) : askOpenAi(req));
+
+/** Tries the endpoint with a fixed question (no disk data) and saves it only when it gives a usable answer. */
+export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput | null): Promise<Settings> {
+  if (input === null) return saveEndpoint(provider, null);
+  const endpoint = await prepareEndpoint(provider, input);
+  const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test' });
+  parseAdvice(raw, new Set(), provider);
+  return saveEndpoint(provider, endpoint);
+}
+
 export async function askAi(question: string, context: AiContext): Promise<AiAdvice> {
   const q = typeof question === 'string' ? question.trim() : '';
   if (!q) throw new Error('Type a question for the assistant first.');
   if (q.length > MAX_QUESTION) throw new Error(`Please keep your question under ${MAX_QUESTION} characters.`);
 
   const { aiProvider } = await getSettings();
-  const apiKey = await getApiKey(aiProvider);
-  if (!apiKey) {
+  const endpoint = await getEndpoint(aiProvider);
+  const apiKey = endpoint ? '' : await getApiKey(aiProvider);
+  if (!endpoint && !apiKey) {
     throw new Error(
       aiProvider === 'claude'
         ? 'Add your Claude API key in Settings to use the assistant.'
@@ -170,7 +188,7 @@ export async function askAi(question: string, context: AiContext): Promise<AiAdv
     '</cleanly_data>',
   ].join('\n');
 
-  const req: ProviderRequest = { apiKey, system: SYSTEM_PROMPT, user };
-  const raw = aiProvider === 'claude' ? await askClaude(req) : await askOpenAi(req);
-  return parseAdvice(raw, known, aiProvider);
+  const raw = await ask(aiProvider, { apiKey: apiKey ?? '', endpoint: endpoint ?? undefined, system: SYSTEM_PROMPT, user });
+  const advice = parseAdvice(raw, known, aiProvider);
+  return endpoint ? { ...advice, via: `${endpoint.model} · ${endpointHost(endpoint.url)}` } : advice;
 }

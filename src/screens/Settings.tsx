@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import type { AiProvider, Background, Settings as SettingsData, Theme } from '../../shared/types';
+import { endpointHost } from '../../shared/aiEndpoint';
+import type { AiEndpoint, AiProvider, Background, SettingsPatch, Theme } from '../../shared/types';
 import { api } from '../api';
 import { BrandMark, Icon } from '../components/Icon';
 import { ScreenHead, Segmented, Toggle } from '../components/ui';
 import { useStore } from '../state';
 import './system.css';
-
-type Patch = Partial<Omit<SettingsData, 'hasClaudeKey' | 'hasOpenAiKey'>>;
 
 const BACKGROUNDS: { value: Background; label: string }[] = [
   { value: 'mist', label: 'Mist' },
@@ -24,9 +23,9 @@ const THEMES: { value: Theme; label: string }[] = [
 const SIZES = ['100', '250', '500', '1000'] as const;
 type SizeOpt = (typeof SIZES)[number];
 
-const PROVIDERS: { id: AiProvider; name: string; keyUrl: string }[] = [
-  { id: 'claude', name: 'Claude', keyUrl: 'https://console.anthropic.com/settings/keys' },
-  { id: 'chatgpt', name: 'ChatGPT', keyUrl: 'https://platform.openai.com/api-keys' },
+const PROVIDERS: { id: AiProvider; name: string; api: string; keyUrl: string }[] = [
+  { id: 'claude', name: 'Claude', api: 'Anthropic', keyUrl: 'https://console.anthropic.com/settings/keys' },
+  { id: 'chatgpt', name: 'ChatGPT', api: 'OpenAI', keyUrl: 'https://platform.openai.com/api-keys' },
 ];
 
 const PLATFORM: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
@@ -36,9 +35,110 @@ function osLabel(platform: string, version: string) {
   return version.toLowerCase().includes(name.toLowerCase()) ? version : `${name} ${version}`.trim();
 }
 
-function KeyRow({ id, name, keyUrl, has }: { id: AiProvider; name: string; keyUrl: string; has: boolean }) {
-  const { setApiKey, toast } = useStore();
+function EndpointForm({ id, name, api: apiName, current, onClose }: { id: AiProvider; name: string; api: string; current?: AiEndpoint; onClose: () => void }) {
+  const { setAiEndpoint, toast } = useStore();
+  const [url, setUrl] = useState(current?.url ?? '');
+  const [model, setModel] = useState(current?.model ?? '');
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await setAiEndpoint(id, { url, model, ...(key.trim() ? { key: key.trim() } : {}) });
+      toast(`${name} now uses your endpoint`);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save the endpoint');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className="sy-endpoint rise"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy) void save();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !busy) onClose();
+      }}
+    >
+      <label>
+        <span>Endpoint URL</span>
+        <input
+          className="input"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          placeholder={id === 'claude' ? 'https://ai.example.com' : 'http://localhost:11434/v1'}
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+        />
+      </label>
+      <label>
+        <span>Model</span>
+        <input
+          className="input"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          placeholder="Name of the model on that server"
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        />
+      </label>
+      <label>
+        <span>API key (optional)</span>
+        <input
+          className="input"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          placeholder={current?.hasKey ? 'Leave empty to keep the saved key' : 'Only if the server asks for one'}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+        />
+      </label>
+      <p className="sy-note">
+        Works with any server that speaks the {apiName} API. File names, paths and sizes go to this server instead of {name}. Your official {name} key is never sent to it.
+      </p>
+      {error && (
+        <p className="sy-form-err" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="sy-form-act">
+        <button type="submit" className="btn small primary" disabled={busy || !url.trim() || !model.trim()}>
+          {busy ? <span className="spinner on-ink" style={{ width: 14, height: 14 }} /> : 'Test and save'}
+        </button>
+        <button type="button" className="btn small ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+        {busy && <small role="status">Testing the connection. A local model can take a few minutes to load.</small>}
+      </div>
+    </form>
+  );
+}
+
+interface KeyRowProps {
+  id: AiProvider;
+  name: string;
+  api: string;
+  keyUrl: string;
+  has: boolean;
+  endpoint?: AiEndpoint;
+}
+
+function KeyRow({ id, name, api: apiName, keyUrl, has, endpoint }: KeyRowProps) {
+  const { setApiKey, setAiEndpoint, toast } = useStore();
   const [editing, setEditing] = useState(false);
+  const [editingEndpoint, setEditingEndpoint] = useState(false);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -56,21 +156,46 @@ function KeyRow({ id, name, keyUrl, has }: { id: AiProvider; name: string; keyUr
     }
   };
 
+  const useOfficial = async () => {
+    setBusy(true);
+    try {
+      await setAiEndpoint(id, null);
+      toast(`${name} uses the official service again`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not remove the endpoint', 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const connected = has || !!endpoint;
+
   return (
     <div className="sy-opt col">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <span className="chip-ico">
-          <Icon name={has ? 'lock' : 'assist'} />
+          <Icon name={connected ? 'lock' : 'assist'} />
         </span>
         <div className="grow">
           <b>{name}</b>
-          <small>{has ? 'Key saved on this computer' : 'No key yet'}</small>
+          <small className="sy-ellipsis">{endpoint ? `${endpoint.model} on ${endpointHost(endpoint.url)}` : has ? 'Key saved on this computer' : 'No key yet'}</small>
         </div>
-        <span className={`tag${has ? ' safe' : ''}`}>{has ? 'Connected' : 'Not set'}</span>
+        <span className={`tag${connected ? ' safe' : ''}`}>{endpoint ? 'Custom endpoint' : has ? 'Connected' : 'Not set'}</span>
         {busy && !editing ? (
           <span className="spinner" />
         ) : (
-          !editing && (
+          !editing &&
+          !editingEndpoint &&
+          (endpoint ? (
+            <>
+              <button type="button" className="btn small" onClick={() => setEditingEndpoint(true)}>
+                Edit
+              </button>
+              <button type="button" className="btn small ghost" onClick={() => void useOfficial()}>
+                Use official
+              </button>
+            </>
+          ) : (
             <>
               <button type="button" className="btn small" onClick={() => setEditing(true)}>
                 {has ? 'Replace' : 'Add key'}
@@ -80,10 +205,14 @@ function KeyRow({ id, name, keyUrl, has }: { id: AiProvider; name: string; keyUr
                   Remove
                 </button>
               )}
+              <button type="button" className="btn small ghost" onClick={() => setEditingEndpoint(true)}>
+                Custom endpoint
+              </button>
             </>
-          )
+          ))
         )}
       </div>
+      {editingEndpoint && <EndpointForm id={id} name={name} api={apiName} current={endpoint} onClose={() => setEditingEndpoint(false)} />}
       {editing && (
         <div className="sy-keyrow rise">
           <input
@@ -125,7 +254,7 @@ export default function Settings() {
   const { settings, updateSettings, system, go, toast } = useStore();
   const [saving, setSaving] = useState<string | null>(null);
 
-  const save = async (field: string, patch: Patch) => {
+  const save = async (field: string, patch: SettingsPatch) => {
     setSaving(field);
     try {
       await updateSettings(patch);
@@ -258,7 +387,12 @@ export default function Settings() {
             />
           </div>
           {PROVIDERS.map((p) => (
-            <KeyRow key={p.id} id={p.id} name={p.name} keyUrl={p.keyUrl} has={p.id === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey} />
+            <KeyRow
+              key={p.id}
+              {...p}
+              has={p.id === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey}
+              endpoint={settings.aiEndpoints[p.id]}
+            />
           ))}
           <p className="sy-privacy" style={{ margin: '8px 0 0' }}>
             <Icon name="shield" />

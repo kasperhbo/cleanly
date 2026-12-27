@@ -173,6 +173,16 @@
 .sy-link .ic { width: 14px; height: 14px; }
 
 /* ---------- Settings ---------- */
+.sy-endpoint { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sy-endpoint label { display: flex; flex-direction: column; gap: 6px; }
+.sy-endpoint label > span { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.sy-endpoint label:first-child, .sy-endpoint > p, .sy-form-act { grid-column: 1 / -1; }
+.sy-endpoint .input { font-family: var(--mono); font-size: 13px; border-radius: 999px; height: 40px; }
+.sy-endpoint > p { margin: 0; }
+.sy-form-err { font-size: 13px; line-height: 1.5; color: var(--danger); }
+.sy-form-act { display: flex; align-items: center; gap: 8px; }
+.sy-form-act small { font-size: 12.5px; color: var(--ink-3); }
+.sy-opt .sy-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sy-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .sy-settings .sy-wide { grid-column: 1 / -1; }
 .sy-set-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
