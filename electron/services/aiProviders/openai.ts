@@ -17,6 +17,9 @@ function statusError(status: number): Error {
   return new Error(`ChatGPT returned an error (${status}). Please try again.`);
 }
 
+/** Closes the connection of a reply nobody will read; a server may never finish sending it. */
+const discard = (res: Response) => res.body?.cancel().catch(() => undefined);
+
 async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<unknown> {
   const signal = AbortSignal.timeout(CUSTOM_TIMEOUT_MS);
   const post = (extra: Record<string, unknown>) =>
@@ -42,6 +45,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
   try {
     res = await post({ response_format: { type: 'json_schema', json_schema: { name: 'advice', strict: true, schema: ADVICE_SCHEMA } } });
     if (rejectsSchema(res.status)) {
+      await discard(res);
       assertCurrent(req.isCurrent);
       res = await post({});
     }
@@ -57,7 +61,10 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
     if (err instanceof EndpointChangedError) throw err;
     throw connectionError(endpoint.url, signal.aborted);
   }
-  if (!res.ok) throw endpointError(endpoint.url, endpoint.model, res.status);
+  if (!res.ok) {
+    await discard(res);
+    throw endpointError(endpoint.url, endpoint.model, res.status);
+  }
 
   return extractJson(readContent(body, 'The model'));
 }

@@ -170,7 +170,7 @@ export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput
   // changes counted so far may still be on their way to disk; the saved key is only current after that
   await endpointsWritten();
   const endpoint = await prepareEndpoint(provider, input);
-  const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test' });
+  const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test', isCurrent: () => versions[provider] === version });
   parseAdvice(raw, new Set(), provider);
   if (versions[provider] !== version) throw new Error('This endpoint was not saved, because it was changed while the test was running.');
   return commitEndpoint(provider, endpoint);
@@ -183,6 +183,8 @@ export async function askAi(question: string, context: AiContext, destination: A
 
   const { aiProvider } = await getSettings();
   const version = versions[aiProvider];
+  // a removal counted above must also be visible in the endpoint read below
+  await endpointsWritten();
   const endpoint = await getEndpoint(aiProvider);
   // the scan before a question takes a while; never send it somewhere the user did not see when they asked
   if (destination?.provider !== aiProvider || destination.url !== endpoint?.url || destination.model !== endpoint?.model) {

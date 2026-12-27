@@ -31,7 +31,7 @@ export const rejectsSchema = (status: number | undefined) => status === 400 || s
 
 export class EndpointChangedError extends Error {
   constructor() {
-    super('The assistant settings changed while your question was being answered, so it was not sent again. Please ask again.');
+    super('The assistant settings changed in the meantime, so nothing more was sent. Please try again.');
   }
 }
 
