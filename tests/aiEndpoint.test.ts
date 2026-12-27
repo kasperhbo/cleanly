@@ -107,9 +107,30 @@ for (const provider of ['claude', 'chatgpt'] as const) {
       const url = (await setAiEndpoint(provider, { url: s.url, model: 'm' })).aiEndpoints[provider]?.url;
       await setSettings({ aiProvider: provider });
       asking = true;
-      await assert.rejects(askAi('q', {}, { provider, url, model: 'm' }), /was not sent again/);
+      await assert.rejects(askAi('q', {}, { provider, url, model: 'm' }), /nothing more was sent/);
       await removal;
       assert.equal(s.seen.length, 2);
+    });
+
+    test('a connection test is not repeated once the endpoint was removed', async () => {
+      let removal: Promise<unknown> | undefined;
+      const s = await serve(() => {
+        removal = setAiEndpoint(provider, null);
+        return { status: 400 };
+      });
+      await assert.rejects(setAiEndpoint(provider, { url: s.url, model: 'm', key: 'k' }), /nothing more was sent/);
+      await removal;
+      assert.equal(s.seen.length, 1);
+    });
+
+    test('a question asked while a removal is being written is not sent', async () => {
+      const s = await serve(() => wrap(GOOD));
+      const url = (await setAiEndpoint(provider, { url: s.url, model: 'm' })).aiEndpoints[provider]?.url;
+      await setSettings({ aiProvider: provider });
+      const removal = setAiEndpoint(provider, null);
+      await assert.rejects(askAi('q', {}, { provider, url, model: 'm' }), /was not sent/);
+      await removal;
+      assert.equal(s.seen.length, 1);
     });
 
     test('tests, saves and uses the endpoint without the official key', async () => {
