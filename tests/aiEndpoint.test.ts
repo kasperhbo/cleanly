@@ -86,6 +86,7 @@ test('reads JSON wrapped in thinking tags, fences and prose', () => {
   assert.deepEqual(extractJson(JSON.stringify(quoted)), quoted);
   assert.deepEqual(extractJson(`<think>hm</think>\`\`\`json\n${JSON.stringify(quoted)}\n\`\`\``), quoted);
   assert.deepEqual(extractJson(`<think>plan {a}</think>\n<think>check {b}</think>\n${GOOD}`), JSON.parse(GOOD));
+  assert.deepEqual(extractJson(`<think>{a}</think> some prose <think>{b}</think> ${GOOD}`), JSON.parse(GOOD));
   assert.throws(() => extractJson('no json here'));
 });
 
@@ -233,6 +234,16 @@ test('a test that borrowed the old key cannot undo a key change', async () => {
   release();
   await assert.rejects(held, /changed while the test/);
   assert.equal((await getEndpoint('chatgpt'))?.key, 'new-key');
+});
+
+test('an edit that starts while a change is being written uses the new state', async () => {
+  const s = await serve(() => openai(GOOD));
+  const at = { url: s.url, model: 'm' };
+  await setAiEndpoint('chatgpt', { ...at, key: 'old-key' });
+  // both start in the same tick, so the edit always overlaps the write
+  await Promise.all([setAiEndpoint('chatgpt', null), setAiEndpoint('chatgpt', at)]);
+  assert.equal((await getEndpoint('chatgpt'))?.key, null);
+  assert.equal(s.seen.at(-1)?.headers.authorization, undefined);
 });
 
 test('the Claude deadline also covers a reply that never finishes', async () => {

@@ -3,7 +3,7 @@ import { endpointHost } from '../../shared/aiEndpoint';
 import type { AiAdvice, AiContext, AiDestination, AiEndpointInput, AiProvider, Settings } from '../../shared/types';
 import { askClaude } from './aiProviders/claude';
 import { askOpenAi } from './aiProviders/openai';
-import { getApiKey, getEndpoint, getSettings, prepareEndpoint, saveEndpoint, type Endpoint } from './settings';
+import { endpointsWritten, getApiKey, getEndpoint, getSettings, prepareEndpoint, saveEndpoint, type Endpoint } from './settings';
 
 /** What every provider receives. Providers return the raw parsed JSON; this module validates it. */
 export interface ProviderRequest {
@@ -156,19 +156,22 @@ const ask = (provider: AiProvider, req: ProviderRequest) => (provider === 'claud
 /** Counts saved changes per provider. A test that started before the latest one may hold an old key or address. */
 const versions: Record<AiProvider, number> = { claude: 0, chatgpt: 0 };
 
+function commitEndpoint(provider: AiProvider, endpoint: Endpoint | null): Promise<Settings> {
+  versions[provider]++;
+  return saveEndpoint(provider, endpoint);
+}
+
 /** Tries the endpoint with a fixed question (no disk data) and saves it only when it gives a usable answer. */
 export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput | null): Promise<Settings> {
-  if (input === null) {
-    versions[provider]++;
-    return saveEndpoint(provider, null);
-  }
+  if (input === null) return commitEndpoint(provider, null);
   const version = versions[provider];
+  // changes counted so far may still be on their way to disk; the saved key is only current after that
+  await endpointsWritten();
   const endpoint = await prepareEndpoint(provider, input);
   const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test' });
   parseAdvice(raw, new Set(), provider);
   if (versions[provider] !== version) throw new Error('This endpoint was not saved, because it was changed while the test was running.');
-  versions[provider]++;
-  return saveEndpoint(provider, endpoint);
+  return commitEndpoint(provider, endpoint);
 }
 
 export async function askAi(question: string, context: AiContext, destination: AiDestination): Promise<AiAdvice> {

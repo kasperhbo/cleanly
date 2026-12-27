@@ -257,6 +257,9 @@ export async function prepareEndpoint(provider: AiProvider, input: AiEndpointInp
   return { url, model, key: stored?.key && sameServer(stored.url, url) ? decrypt(stored.key) : null };
 }
 
+/** Resolves once every endpoint change made so far is saved (or has failed). */
+export const endpointsWritten = (): Promise<unknown> => endpointChain;
+
 export async function saveEndpoint(provider: AiProvider, endpoint: Endpoint | null): Promise<Settings> {
   if (!PROVIDERS.includes(provider)) throw new Error('Unknown assistant provider.');
   // one at a time: overlapping saves would each start from the same copy, and the last one would drop the other

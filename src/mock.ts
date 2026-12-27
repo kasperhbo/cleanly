@@ -692,9 +692,10 @@ export function createMockApi(): CleanlyApi {
       const version = endpointVersions[provider];
       if (!input) endpointVersions[provider]++;
       await (input ? wait(900, 1600) : wait(100, 300));
-      if (input && endpointVersions[provider]++ !== version) {
+      if (input && endpointVersions[provider] !== version) {
         throw new Error('This endpoint was not saved, because it was changed while the test was running.');
       }
+      if (input) endpointVersions[provider]++;
       const aiEndpoints = { ...settings.aiEndpoints };
       const saved = aiEndpoints[provider];
       if (input) aiEndpoints[provider] = { url, model, hasKey: !!input.key?.trim() || (!!saved?.hasKey && sameServer(saved.url, url)) };
