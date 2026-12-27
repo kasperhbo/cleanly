@@ -153,22 +153,21 @@ const TEST_SYSTEM = 'This is a connection test. Reply with this JSON object and 
 
 const ask = (provider: AiProvider, req: ProviderRequest) => (provider === 'claude' ? askClaude(req) : askOpenAi(req));
 
-/** Numbers each change per provider, so a slow test cannot undo a change the user made after starting it. */
-let changes = 0;
-const lastSaved: Partial<Record<AiProvider, number>> = {};
+/** Counts saved changes per provider. A test that started before the latest one may hold an old key or address. */
+const versions: Record<AiProvider, number> = { claude: 0, chatgpt: 0 };
 
 /** Tries the endpoint with a fixed question (no disk data) and saves it only when it gives a usable answer. */
 export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput | null): Promise<Settings> {
-  const change = ++changes;
   if (input === null) {
-    lastSaved[provider] = change;
+    versions[provider]++;
     return saveEndpoint(provider, null);
   }
+  const version = versions[provider];
   const endpoint = await prepareEndpoint(provider, input);
   const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test' });
   parseAdvice(raw, new Set(), provider);
-  if (change < (lastSaved[provider] ?? 0)) throw new Error('This endpoint was not saved, because a newer change replaced it.');
-  lastSaved[provider] = change;
+  if (versions[provider] !== version) throw new Error('This endpoint was not saved, because it was changed while the test was running.');
+  versions[provider]++;
   return saveEndpoint(provider, endpoint);
 }
 
@@ -180,7 +179,7 @@ export async function askAi(question: string, context: AiContext, destination: A
   const { aiProvider } = await getSettings();
   const endpoint = await getEndpoint(aiProvider);
   // the scan before a question takes a while; never send it somewhere the user did not see when they asked
-  if (destination?.provider !== aiProvider || destination.url !== endpoint?.url) {
+  if (destination?.provider !== aiProvider || destination.url !== endpoint?.url || destination.model !== endpoint?.model) {
     throw new Error('The assistant settings changed while your question was being prepared, so it was not sent. Please ask again.');
   }
   const apiKey = endpoint ? '' : await getApiKey(aiProvider);

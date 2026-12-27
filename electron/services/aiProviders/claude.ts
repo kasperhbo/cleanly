@@ -72,7 +72,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
   if (response.stop_reason === 'max_tokens') throw new Error('The answer got cut off. Try a narrower question.');
   // a server that is not Claude-compatible can answer 200 with any shape
   if (!Array.isArray(response.content)) throw statusError(endpoint.url, endpoint.model, undefined);
-  return extractJson(response.content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
+  return extractJson(response.content.map((block) => (block?.type === 'text' ? block.text : '')).join(''));
 }
 
 export async function askClaude(req: ProviderRequest): Promise<unknown> {

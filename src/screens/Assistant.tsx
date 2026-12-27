@@ -163,7 +163,7 @@ export default function Assistant() {
       toast(`Add your ${PROVIDERS[provider].name} key first`, 'err');
       return;
     }
-    const destination = { provider, url: settings?.aiEndpoints[provider]?.url };
+    const destination = { provider, url: settings?.aiEndpoints[provider]?.url, model: settings?.aiEndpoints[provider]?.model };
     setText('');
     push({ role: 'user', text: q });
     setAsking(true);

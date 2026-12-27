@@ -15,6 +15,7 @@ function isLoopback(hostname: string): boolean {
  */
 export function normalizeEndpointUrl(provider: AiProvider, raw: string): string {
   const text = raw.trim();
+  if (text.length > MAX_URL) throw new Error('That endpoint address is too long.');
   let url: URL;
   try {
     url = new URL(text);
@@ -34,6 +35,7 @@ export function normalizeEndpointUrl(provider: AiProvider, raw: string): string 
   if (provider === 'claude') path = path.replace(/(\/+v1(\/+messages)?)+$/, '');
   else path = path.replace(/(\/+chat\/+completions)+$/, '') || '/v1';
   const base = url.origin + path;
+  // encoding can make it longer, and a saved address has to pass this check again
   if (base.length > MAX_URL) throw new Error('That endpoint address is too long.');
   return base;
 }
