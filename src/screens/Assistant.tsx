@@ -26,7 +26,7 @@ const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCas
 const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 function KeySetup({ provider }: { provider: AiProvider }) {
-  const { setApiKey, toast } = useStore();
+  const { setApiKey, toast, go } = useStore();
   const [key, setKey] = useState('');
   const [saving, setSaving] = useState(false);
   const info = PROVIDERS[provider];
@@ -83,6 +83,10 @@ function KeySetup({ provider }: { provider: AiProvider }) {
           Get a key
           <Icon name="arrow" />
         </button>
+        <button type="button" className="sy-link" onClick={() => go('settings')}>
+          Use a custom endpoint
+          <Icon name="arrow" />
+        </button>
         <span className="sy-privacy">
           <Icon name="shield" />
           {PRIVACY}
@@ -107,8 +111,7 @@ export default function Assistant() {
   const nextId = useRef(1);
 
   const provider = settings?.aiProvider ?? 'claude';
-  const hasKey = settings ? (provider === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey) : false;
-  const ready = !!settings && hasKey;
+  const ready = !!settings && (!!settings.aiEndpoints[provider] || (provider === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey));
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
@@ -247,7 +250,7 @@ export default function Assistant() {
             <span className="spinner" />
             Getting the assistant ready
           </div>
-        ) : !hasKey ? (
+        ) : !ready ? (
           <KeySetup provider={provider} />
         ) : messages.length === 0 && !asking ? (
           <div className="sy-intro rise">
@@ -292,7 +295,7 @@ export default function Assistant() {
                 <Icon name="assist" />
               </span>
               <div className="sy-ai-body">
-                <span className="sy-by">{PROVIDERS[advice.provider]?.name ?? 'Assistant'}</span>
+                <span className="sy-by">{advice.via ?? PROVIDERS[advice.provider]?.name ?? 'Assistant'}</span>
                 <div className="sy-bubble">{advice.answer}</div>
                 {advice.suggestions.length > 0 && (
                   <div className="sy-sugs">

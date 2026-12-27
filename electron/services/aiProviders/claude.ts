@@ -2,28 +2,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { CLAUDE_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
+import type { Endpoint } from '../settings';
+import { ADVICE_SCHEMA, connectionError, CUSTOM_TIMEOUT_MS, extractJson, rejectsSchema, statusError } from './compat';
 
-const ADVICE_SCHEMA = {
-  type: 'object',
-  properties: {
-    answer: { type: 'string' },
-    suggestions: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          path: { type: 'string' },
-          verdict: { type: 'string', enum: ['safe', 'review', 'keep'] },
-          reason: { type: 'string' },
-        },
-        required: ['path', 'verdict', 'reason'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['answer', 'suggestions'],
-  additionalProperties: false,
-} as const;
+const OFFICIAL_URL = 'https://api.anthropic.com';
 
 function friendlyError(err: unknown): Error {
   if (err instanceof Anthropic.AuthenticationError) return new Error('Your Claude API key was rejected. Check it in Settings.');
@@ -38,8 +20,53 @@ function friendlyError(err: unknown): Error {
   return err instanceof Error ? err : new Error('Something went wrong talking to Claude.');
 }
 
+async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<unknown> {
+  const client = new Anthropic({
+    // never empty: without a key the SDK would look for Anthropic credentials on this computer
+    apiKey: endpoint.key ?? 'not-needed',
+    authToken: null,
+    baseURL: endpoint.url,
+    // the SDK sends a Bearer token; servers modelled on Anthropic's own API may read x-api-key instead
+    defaultHeaders: endpoint.key ? { 'x-api-key': endpoint.key } : undefined,
+    // a redirect would hand the file list to a server the user did not choose
+    fetchOptions: { redirect: 'manual' },
+    timeout: CUSTOM_TIMEOUT_MS,
+    maxRetries: 0,
+  });
+  const params = {
+    model: endpoint.model,
+    max_tokens: 16000,
+    system: req.system,
+    messages: [{ role: 'user' as const, content: req.user }],
+  };
+
+  let response;
+  try {
+    try {
+      response = await client.messages.create({ ...params, output_config: { format: { type: 'json_schema', schema: ADVICE_SCHEMA } } });
+    } catch (err) {
+      if (!(err instanceof Anthropic.APIError) || !rejectsSchema(err.status)) throw err;
+      response = await client.messages.create(params);
+    }
+  } catch (err) {
+    if (err instanceof Anthropic.APIConnectionError) {
+      throw connectionError(endpoint.url, err instanceof Anthropic.APIConnectionTimeoutError);
+    }
+    throw statusError(endpoint.url, endpoint.model, err instanceof Anthropic.APIError ? err.status : undefined);
+  }
+
+  if (response.stop_reason === 'refusal') throw new Error('The model could not help with that request. Try asking in a different way.');
+  if (response.stop_reason === 'max_tokens') throw new Error('The answer got cut off. Try a narrower question.');
+  // a server that is not Claude-compatible can answer 200 with any shape
+  if (!Array.isArray(response.content)) throw statusError(endpoint.url, endpoint.model, undefined);
+  return extractJson(response.content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
+}
+
 export async function askClaude(req: ProviderRequest): Promise<unknown> {
-  const client = new Anthropic({ apiKey: req.apiKey, timeout: 60_000, maxRetries: 1 });
+  if (req.endpoint) return askCompatible(req.endpoint, req);
+
+  // baseURL and authToken are always set: left out, the SDK takes them from ANTHROPIC_* environment variables.
+  const client = new Anthropic({ apiKey: req.apiKey, authToken: null, baseURL: OFFICIAL_URL, timeout: 60_000, maxRetries: 1 });
 
   let response;
   try {

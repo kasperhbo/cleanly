@@ -21,7 +21,7 @@ Cleanly finds caches, temp files and forgotten downloads, shows where your space
 - **Speed** — see which apps start with your computer and switch them off. System-wide items ask for permission, exactly like Task Manager.
 - **Applications** — every installed app with its real icon, size and last use; uninstall with the app's own uninstaller (Windows) or move it to the Trash (macOS).
 - **Protection** — a quick check that the security built into your system (Microsoft Defender and firewall, or Gatekeeper, XProtect and SIP) is switched on and up to date. Cleanly does not replace your antivirus.
-- **Assistant** — ask Claude or ChatGPT *"what can I safely delete?"* using your own API key.
+- **Assistant** — ask Claude or ChatGPT *"what can I safely delete?"* using your own API key, or point either one at your own server: a gateway, a proxy or a local model such as Ollama.
 
 ## Safety model
 
@@ -36,7 +36,7 @@ Cleaning tools should never cost you a file. Cleanly is built around a few hard 
 ## Privacy
 
 - Scanning happens entirely on your computer.
-- The Assistant is optional. When you use it, only file **names, paths and sizes** are sent to the provider you chose — never file contents. Your API key is encrypted with your system's keychain (Electron `safeStorage`).
+- The Assistant is optional. When you use it, only file **names, paths and sizes** are sent to the provider you chose — never file contents. If you set a custom endpoint in Settings, they go to that server instead. It must use HTTPS unless it runs on your own computer, and it never receives the key you saved for the official service. API keys are encrypted with your system's keychain (Electron `safeStorage`).
 - No analytics or tracking in the app.
 
 ## First launch
@@ -58,6 +58,7 @@ Requires Node.js 22 or newer.
 npm install        # dependencies and the Electron binary
 npm run dev        # run the app with hot reload
 npm run demo       # UI only, in the browser at http://localhost:5174, with demo data (your disk is not touched)
+npm test           # tests for the AI endpoints
 npm run dist:win   # Windows installer + portable exe (x64)
 npm run dist:mac   # macOS .dmg + .zip for arm64 and x64 (runs on a Mac only)
 ```

@@ -1,10 +1,20 @@
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { AiProvider, Background, Settings, Theme } from '../../shared/types';
+import { checkModel, normalizeEndpointUrl } from '../../shared/aiEndpoint';
+import type { AiEndpointInput, AiProvider, Background, Settings, Theme } from '../../shared/types';
 
-type StoredSettings = Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey'>;
+type StoredSettings = Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>;
 type StoredKeys = Partial<Record<AiProvider, string>>;
+/** The key sits next to the address it belongs to and is written with it, so it can never end up at another server. */
+type StoredEndpoints = Partial<Record<AiProvider, { url: string; model: string; key?: string }>>;
+
+/** Main-process only: a validated endpoint with its key in plain text. */
+export interface Endpoint {
+  url: string;
+  model: string;
+  key: string | null;
+}
 
 const DEFAULTS: StoredSettings = {
   aiProvider: 'claude',
@@ -22,11 +32,13 @@ const MAX_LARGE_MB = 100_000;
 
 let cachedSettings: StoredSettings | null = null;
 let cachedKeys: StoredKeys | null = null;
+let cachedEndpoints: StoredEndpoints | null = null;
 let writeChain: Promise<unknown> = Promise.resolve();
 
 const dataDir = () => app.getPath('userData');
 const settingsFile = () => path.join(dataDir(), 'settings.json');
 const keysFile = () => path.join(dataDir(), 'keys.json');
+const endpointsFile = () => path.join(dataDir(), 'endpoints.json');
 
 async function readJson(file: string): Promise<unknown> {
   try {
@@ -120,6 +132,27 @@ async function loadKeys(): Promise<StoredKeys> {
   return keys;
 }
 
+async function loadEndpoints(): Promise<StoredEndpoints> {
+  if (cachedEndpoints) return cachedEndpoints;
+  const raw = await readJson(endpointsFile());
+  const endpoints: StoredEndpoints = {};
+  for (const p of PROVIDERS) {
+    const e = isRecord(raw) ? raw[p] : null;
+    if (!isRecord(e) || typeof e.url !== 'string' || typeof e.model !== 'string') continue;
+    try {
+      endpoints[p] = {
+        url: normalizeEndpointUrl(p, e.url),
+        model: checkModel(e.model),
+        ...(typeof e.key === 'string' && e.key ? { key: e.key } : {}),
+      };
+    } catch {
+      // an address that is not allowed is ignored
+    }
+  }
+  cachedEndpoints = endpoints;
+  return endpoints;
+}
+
 function encryptionReady(): boolean {
   if (!safeStorage.isEncryptionAvailable()) return false;
   // On Linux without a keyring Electron falls back to a hardcoded password, which is not real protection.
@@ -128,8 +161,13 @@ function encryptionReady(): boolean {
 }
 
 async function toPublic(): Promise<Settings> {
-  const [s, keys] = await Promise.all([loadSettings(), loadKeys()]);
-  return { ...s, hasClaudeKey: Boolean(keys.claude), hasOpenAiKey: Boolean(keys.chatgpt) };
+  const [s, keys, endpoints] = await Promise.all([loadSettings(), loadKeys(), loadEndpoints()]);
+  const aiEndpoints: Settings['aiEndpoints'] = {};
+  for (const p of PROVIDERS) {
+    const e = endpoints[p];
+    if (e) aiEndpoints[p] = { url: e.url, model: e.model, hasKey: Boolean(e.key) };
+  }
+  return { ...s, aiEndpoints, hasClaudeKey: Boolean(keys.claude), hasOpenAiKey: Boolean(keys.chatgpt) };
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -142,6 +180,24 @@ export async function setSettings(patch: Partial<StoredSettings>): Promise<Setti
   await writeJson(settingsFile(), next);
   cachedSettings = next;
   return toPublic();
+}
+
+function encrypt(key: string): string {
+  if (!encryptionReady()) {
+    throw new Error('Secure storage is not available on this system, so the key was not saved.');
+  }
+  return safeStorage.encryptString(key).toString('base64');
+}
+
+function decrypt(stored: string): string {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Secure storage is not available right now, so the saved API key cannot be read.');
+  }
+  try {
+    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
+  } catch {
+    throw new Error('The saved API key could not be unlocked. Please add it again in Settings.');
+  }
 }
 
 function checkKey(provider: AiProvider, key: string): string {
@@ -161,10 +217,7 @@ export async function setApiKey(provider: AiProvider, key: string | null): Promi
     delete keys[provider];
   } else {
     const clean = checkKey(provider, key);
-    if (!encryptionReady()) {
-      throw new Error('Secure storage is not available on this system, so the key was not saved.');
-    }
-    keys[provider] = safeStorage.encryptString(clean).toString('base64');
+    keys[provider] = encrypt(clean);
   }
 
   await writeJson(keysFile(), keys);
@@ -175,13 +228,48 @@ export async function setApiKey(provider: AiProvider, key: string | null): Promi
 /** Main-process only. Never send the result to the renderer or write it to a log. */
 export async function getApiKey(provider: AiProvider): Promise<string | null> {
   const stored = (await loadKeys())[provider];
-  if (!stored) return null;
-  if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error('Secure storage is not available right now, so the saved API key cannot be read.');
+  return stored ? decrypt(stored) : null;
+}
+
+/** Main-process only. The custom endpoint in use for this provider, or null for the official service. */
+export async function getEndpoint(provider: AiProvider): Promise<Endpoint | null> {
+  const stored = (await loadEndpoints())[provider];
+  return stored ? { url: stored.url, model: stored.model, key: stored.key ? decrypt(stored.key) : null } : null;
+}
+
+/** Validates untrusted input. The saved key is reused only when the server (scheme, host and port) is the same. */
+export async function prepareEndpoint(provider: AiProvider, input: AiEndpointInput): Promise<Endpoint> {
+  if (!PROVIDERS.includes(provider)) throw new Error('Unknown assistant provider.');
+  if (!isRecord(input) || typeof input.url !== 'string' || typeof input.model !== 'string') {
+    throw new Error('Enter an address and a model name.');
   }
-  try {
-    return safeStorage.decryptString(Buffer.from(stored, 'base64'));
-  } catch {
-    throw new Error('The saved API key could not be unlocked. Please add it again in Settings.');
+  if (input.key !== undefined && typeof input.key !== 'string') throw new Error('API key must be text.');
+  const url = normalizeEndpointUrl(provider, input.url);
+  const model = checkModel(input.model);
+  const typed = input.key?.trim() ?? '';
+  if (typed.length > 8192 || /[^\x21-\x7e]/.test(typed)) throw new Error('That does not look like a valid API key.');
+  if (typed && !encryptionReady()) {
+    throw new Error('Secure storage is not available on this system, so the key cannot be saved.');
   }
+  if (typed) return { url, model, key: typed };
+  const stored = (await loadEndpoints())[provider];
+  const sameServer = stored !== undefined && new URL(stored.url).origin === new URL(url).origin;
+  return { url, model, key: sameServer && stored.key ? decrypt(stored.key) : null };
+}
+
+export async function saveEndpoint(provider: AiProvider, endpoint: Endpoint | null): Promise<Settings> {
+  if (!PROVIDERS.includes(provider)) throw new Error('Unknown assistant provider.');
+  const next = { ...(await loadEndpoints()) };
+  if (endpoint) {
+    next[provider] = {
+      url: endpoint.url,
+      model: endpoint.model,
+      ...(endpoint.key ? { key: encrypt(endpoint.key) } : {}),
+    };
+  } else {
+    delete next[provider];
+  }
+  await writeJson(endpointsFile(), next);
+  cachedEndpoints = next;
+  return toPublic();
 }

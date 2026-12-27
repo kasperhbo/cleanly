@@ -1,3 +1,4 @@
+import { checkModel, endpointHost, normalizeEndpointUrl } from '../shared/aiEndpoint';
 import type {
   AiAdvice,
   CleanResult,
@@ -414,6 +415,7 @@ function initialApps(): InstalledApp[] {
 function initialSettings(): Settings {
   return {
     aiProvider: 'claude',
+    aiEndpoints: {},
     hasClaudeKey: false,
     hasOpenAiKey: false,
     background: 'mist',
@@ -683,7 +685,25 @@ export function createMockApi(): CleanlyApi {
       return { ...settings };
     },
 
+    async setAiEndpoint(provider, input) {
+      const aiEndpoints = { ...settings.aiEndpoints };
+      if (input) {
+        const url = normalizeEndpointUrl(provider, input.url);
+        const saved = aiEndpoints[provider];
+        const keep = !!saved?.hasKey && new URL(saved.url).origin === new URL(url).origin;
+        const model = checkModel(input.model);
+        await wait(900, 1600);
+        aiEndpoints[provider] = { url, model, hasKey: !!input.key?.trim() || keep };
+      } else {
+        await wait(100, 300);
+        delete aiEndpoints[provider];
+      }
+      settings = { ...settings, aiEndpoints };
+      return { ...settings };
+    },
+
     async askAi(question, context) {
+      const endpoint = settings.aiEndpoints[settings.aiProvider];
       await wait(900, 1200);
       const safeJunk = (context.junk ?? []).filter((j) => j.size > 0);
       const bigOnes = (context.largeFiles ?? []).slice().sort((a, b) => b.size - a.size).slice(0, 3);
@@ -703,6 +723,7 @@ export function createMockApi(): CleanlyApi {
           { path: tilde(join(HOME, 'Documents')), verdict: 'keep' as const, reason: 'Your own work. Only remove files you recognize.' },
         ],
         provider: settings.aiProvider,
+        ...(endpoint ? { via: `${endpoint.model} · ${endpointHost(endpoint.url)}` } : {}),
       };
       return advice;
     },

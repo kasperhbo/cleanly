@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
+  AiEndpointInput,
   AiProvider,
   CleanResult,
   DiskInfo,
   JunkCategory,
   ScanProgress,
   Settings,
+  SettingsPatch,
   SpaceNode,
   SystemInfo,
 } from '../shared/types';
@@ -65,8 +67,9 @@ interface Store {
   cleanJunk: (ids: string[]) => Promise<CleanResult | null>;
   /** reloads the system disk and the drive list */
   refreshDisk: () => Promise<void>;
-  updateSettings: (patch: Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey'>>) => Promise<void>;
+  updateSettings: (patch: SettingsPatch) => Promise<void>;
   setApiKey: (provider: AiProvider, key: string | null) => Promise<void>;
+  setAiEndpoint: (provider: AiProvider, endpoint: AiEndpointInput | null) => Promise<void>;
 
   toasts: Toast[];
   toast: (text: string, kind?: Toast['kind']) => void;
@@ -197,6 +200,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setSettingsState(await api.setSettings(patch));
   }, []);
 
+  const setAiEndpoint = useCallback<Store['setAiEndpoint']>(async (provider, endpoint) => {
+    setSettingsState(await api.setAiEndpoint(provider, endpoint));
+  }, []);
+
   const setApiKey = useCallback<Store['setApiKey']>(async (provider, key) => {
     setSettingsState(await api.setApiKey(provider, key));
   }, []);
@@ -258,6 +265,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     refreshDisk,
     updateSettings,
     setApiKey,
+    setAiEndpoint,
     toasts,
     toast,
   };
