@@ -162,6 +162,12 @@ for (const provider of ['claude', 'chatgpt'] as const) {
   });
 }
 
+test('overlapping saves keep both endpoints', async () => {
+  const e = { url: 'http://localhost:1/v1', model: 'm', key: null };
+  await Promise.all([saveEndpoint('claude', e), saveEndpoint('chatgpt', e)]);
+  assert.deepEqual(Object.keys((await getSettings()).aiEndpoints).sort(), ['chatgpt', 'claude']);
+});
+
 test('ANTHROPIC_BASE_URL cannot redirect the official key', async () => {
   const s = await serve(() => claude(GOOD));
   const realFetch = globalThis.fetch;

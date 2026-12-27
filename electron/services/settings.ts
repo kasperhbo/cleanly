@@ -34,6 +34,7 @@ let cachedSettings: StoredSettings | null = null;
 let cachedKeys: StoredKeys | null = null;
 let cachedEndpoints: StoredEndpoints | null = null;
 let writeChain: Promise<unknown> = Promise.resolve();
+let endpointChain: Promise<unknown> = Promise.resolve();
 
 const dataDir = () => app.getPath('userData');
 const settingsFile = () => path.join(dataDir(), 'settings.json');
@@ -259,17 +260,23 @@ export async function prepareEndpoint(provider: AiProvider, input: AiEndpointInp
 
 export async function saveEndpoint(provider: AiProvider, endpoint: Endpoint | null): Promise<Settings> {
   if (!PROVIDERS.includes(provider)) throw new Error('Unknown assistant provider.');
-  const next = { ...(await loadEndpoints()) };
-  if (endpoint) {
-    next[provider] = {
-      url: endpoint.url,
-      model: endpoint.model,
-      ...(endpoint.key ? { key: encrypt(endpoint.key) } : {}),
-    };
-  } else {
-    delete next[provider];
-  }
-  await writeJson(endpointsFile(), next);
-  cachedEndpoints = next;
+  // one at a time: overlapping saves would each start from the same copy, and the last one would drop the other
+  const run = async () => {
+    const next = { ...(await loadEndpoints()) };
+    if (endpoint) {
+      next[provider] = {
+        url: endpoint.url,
+        model: endpoint.model,
+        ...(endpoint.key ? { key: encrypt(endpoint.key) } : {}),
+      };
+    } else {
+      delete next[provider];
+    }
+    await writeJson(endpointsFile(), next);
+    cachedEndpoints = next;
+  };
+  const done = endpointChain.then(run);
+  endpointChain = done.catch(() => undefined);
+  await done;
   return toPublic();
 }
