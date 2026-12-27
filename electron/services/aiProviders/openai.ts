@@ -1,7 +1,7 @@
 import { OPENAI_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
 import type { Endpoint } from '../settings';
-import { ADVICE_SCHEMA, connectionError, CUSTOM_TIMEOUT_MS, extractJson, rejectsSchema, statusError as endpointError } from './compat';
+import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointChangedError, extractJson, rejectsSchema, statusError as endpointError } from './compat';
 
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const TIMEOUT_MS = 60_000;
@@ -41,7 +41,10 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
   let body: unknown;
   try {
     res = await post({ response_format: { type: 'json_schema', json_schema: { name: 'advice', strict: true, schema: ADVICE_SCHEMA } } });
-    if (rejectsSchema(res.status)) res = await post({});
+    if (rejectsSchema(res.status)) {
+      assertCurrent(req.isCurrent);
+      res = await post({});
+    }
     if (res.ok) {
       const text = await res.text();
       try {
@@ -50,7 +53,8 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
         body = null;
       }
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof EndpointChangedError) throw err;
     throw connectionError(endpoint.url, signal.aborted);
   }
   if (!res.ok) throw endpointError(endpoint.url, endpoint.model, res.status);

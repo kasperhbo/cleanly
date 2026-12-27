@@ -29,6 +29,17 @@ export const ADVICE_SCHEMA = {
 /** A server or model without structured output usually rejects the request with one of these. */
 export const rejectsSchema = (status: number | undefined) => status === 400 || status === 422;
 
+export class EndpointChangedError extends Error {
+  constructor() {
+    super('The assistant settings changed while your question was being answered, so it was not sent again. Please ask again.');
+  }
+}
+
+/** Call before sending a request a second time: the user may have removed or changed the endpoint since the first. */
+export function assertCurrent(isCurrent: (() => boolean) | undefined): void {
+  if (isCurrent && !isCurrent()) throw new EndpointChangedError();
+}
+
 export function statusError(url: string, model: string, status: number | undefined): Error {
   const host = endpointHost(url);
   if (status === undefined) return new Error(`${host} sent an answer Cleanly could not read.`);
@@ -49,19 +60,24 @@ export function connectionError(url: string, timedOut: boolean): Error {
 /** From the first { to the last }, to drop a code fence or a sentence around the object. */
 const braces = (s: string) => s.slice(Math.max(0, s.indexOf('{')), s.lastIndexOf('}') + 1);
 
+const THINK_END = '</think>';
+/** Keeps a reply made of nothing but tags from tying up the app. */
+const MAX_THINK_BLOCKS = 50;
+
 /** Reads the JSON object out of a reply that may be wrapped in thinking tags, a code fence or a sentence. */
 export function extractJson(reply: string): unknown {
   const text = reply.trim();
-  // some servers drop the opening tag, so what counts is the closing one; there can be more than one block
-  let start = 0;
-  do {
-    const close = text.indexOf('</think>', start);
-    if (close < 0) break;
-    start = close + '</think>'.length;
-    while (/\s/.test(text.charAt(start))) start++;
-  } while (text.startsWith('<think>', start));
   // untouched first: tags inside a valid answer are part of the answer
-  for (const candidate of [text, braces(text.slice(start)), braces(text.slice(text.lastIndexOf('</think>') + 1)), braces(text)]) {
+  const candidates = [text];
+  // Then what follows each closing tag, first to last, so a tag quoted in the answer comes after the answer itself.
+  // Some servers drop the opening tag, so only the closing one counts.
+  let end = text.indexOf(THINK_END);
+  for (let i = 0; end >= 0 && i < MAX_THINK_BLOCKS; i++) {
+    candidates.push(braces(text.slice(end + THINK_END.length)));
+    end = text.indexOf(THINK_END, end + THINK_END.length);
+  }
+  candidates.push(braces(text));
+  for (const candidate of candidates) {
     try {
       return JSON.parse(candidate);
     } catch {

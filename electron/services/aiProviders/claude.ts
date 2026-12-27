@@ -3,7 +3,7 @@ import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { CLAUDE_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
 import type { Endpoint } from '../settings';
-import { ADVICE_SCHEMA, connectionError, CUSTOM_TIMEOUT_MS, extractJson, rejectsSchema, statusError } from './compat';
+import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointChangedError, extractJson, rejectsSchema, statusError } from './compat';
 
 const OFFICIAL_URL = 'https://api.anthropic.com';
 
@@ -58,9 +58,11 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
       response = await client.messages.create({ ...params, output_config: { format: { type: 'json_schema', schema: ADVICE_SCHEMA } } }, { signal });
     } catch (err) {
       if (!(err instanceof Anthropic.APIError) || !rejectsSchema(err.status)) throw err;
+      assertCurrent(req.isCurrent);
       response = await client.messages.create(params, { signal });
     }
   } catch (err) {
+    if (err instanceof EndpointChangedError) throw err;
     if (signal.aborted) throw connectionError(endpoint.url, true);
     if (err instanceof Anthropic.APIConnectionError) {
       throw connectionError(endpoint.url, err instanceof Anthropic.APIConnectionTimeoutError);
