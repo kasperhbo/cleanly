@@ -87,6 +87,8 @@ test('reads JSON wrapped in thinking tags, fences and prose', () => {
   assert.deepEqual(extractJson(`<think>hm</think>\`\`\`json\n${JSON.stringify(quoted)}\n\`\`\``), quoted);
   assert.deepEqual(extractJson(`<think>plan {a}</think>\n<think>check {b}</think>\n${GOOD}`), JSON.parse(GOOD));
   assert.deepEqual(extractJson(`<think>{a}</think> some prose <think>{b}</think> ${GOOD}`), JSON.parse(GOOD));
+  const literal = { answer: 'use </think> tag', suggestions: [] };
+  assert.deepEqual(extractJson(`<think>{a}</think> some prose <think>{b}</think> ${JSON.stringify(literal)}`), literal);
   assert.throws(() => extractJson('no json here'));
 });
 
@@ -94,6 +96,22 @@ for (const provider of ['claude', 'chatgpt'] as const) {
   const wrap = provider === 'claude' ? claude : openai;
 
   describe(provider, () => {
+    test('a question is not sent again to an endpoint removed after the first try', async () => {
+      let removal: Promise<unknown> | undefined;
+      let asking = false;
+      const s = await serve(() => {
+        if (!asking) return wrap(GOOD);
+        removal = setAiEndpoint(provider, null);
+        return { status: 400 };
+      });
+      const url = (await setAiEndpoint(provider, { url: s.url, model: 'm' })).aiEndpoints[provider]?.url;
+      await setSettings({ aiProvider: provider });
+      asking = true;
+      await assert.rejects(askAi('q', {}, { provider, url, model: 'm' }), /was not sent again/);
+      await removal;
+      assert.equal(s.seen.length, 2);
+    });
+
     test('tests, saves and uses the endpoint without the official key', async () => {
       const s = await serve(() => wrap(GOOD));
       const settings = await setAiEndpoint(provider, { url: s.url, model: 'local-1', key: 'gateway-key' });

@@ -13,6 +13,8 @@ export interface ProviderRequest {
   endpoint?: Endpoint;
   system: string;
   user: string;
+  /** False once the user has changed or removed the endpoint this request was made for. */
+  isCurrent?: () => boolean;
 }
 
 type Verdict = AiAdvice['suggestions'][number]['verdict'];
@@ -180,6 +182,7 @@ export async function askAi(question: string, context: AiContext, destination: A
   if (q.length > MAX_QUESTION) throw new Error(`Please keep your question under ${MAX_QUESTION} characters.`);
 
   const { aiProvider } = await getSettings();
+  const version = versions[aiProvider];
   const endpoint = await getEndpoint(aiProvider);
   // the scan before a question takes a while; never send it somewhere the user did not see when they asked
   if (destination?.provider !== aiProvider || destination.url !== endpoint?.url || destination.model !== endpoint?.model) {
@@ -204,7 +207,13 @@ export async function askAi(question: string, context: AiContext, destination: A
     '</cleanly_data>',
   ].join('\n');
 
-  const raw = await ask(aiProvider, { apiKey: apiKey ?? '', endpoint: endpoint ?? undefined, system: SYSTEM_PROMPT, user });
+  const raw = await ask(aiProvider, {
+    apiKey: apiKey ?? '',
+    endpoint: endpoint ?? undefined,
+    system: SYSTEM_PROMPT,
+    user,
+    isCurrent: () => versions[aiProvider] === version,
+  });
   const advice = parseAdvice(raw, known, aiProvider);
   return endpoint ? { ...advice, via: `${endpoint.model} · ${endpointHost(endpoint.url)}` } : advice;
 }
