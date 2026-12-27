@@ -85,6 +85,7 @@ test('reads JSON wrapped in thinking tags, fences and prose', () => {
   const quoted = { answer: 'Keep <think>draft</think>.', suggestions: [] };
   assert.deepEqual(extractJson(JSON.stringify(quoted)), quoted);
   assert.deepEqual(extractJson(`<think>hm</think>\`\`\`json\n${JSON.stringify(quoted)}\n\`\`\``), quoted);
+  assert.deepEqual(extractJson(`<think>plan {a}</think>\n<think>check {b}</think>\n${GOOD}`), JSON.parse(GOOD));
   assert.throws(() => extractJson('no json here'));
 });
 
@@ -100,7 +101,7 @@ for (const provider of ['claude', 'chatgpt'] as const) {
       assert.equal(readFileSync(path.join(app.getPath('userData'), 'endpoints.json'), 'utf8').includes('gateway-key'), false);
 
       await setSettings({ aiProvider: provider });
-      const advice = await askAi('What is safe?', {}, { provider, url: settings.aiEndpoints[provider]?.url });
+      const advice = await askAi('What is safe?', {}, { provider, url: settings.aiEndpoints[provider]?.url, model: 'local-1' });
       assert.equal(advice.via, `local-1 · ${new URL(s.url).host}`);
       assert.equal(s.seen.length, 2);
       for (const r of s.seen) {
@@ -154,6 +155,7 @@ for (const provider of ['claude', 'chatgpt'] as const) {
         [{ status: 503 }, /having trouble/],
         [{ json: { hello: 1 } }, /could not read|format Cleanly needs/],
         [wrap('just chatting'), /format Cleanly needs/],
+        [{ json: { content: [null], choices: [null] } }, /format Cleanly needs/],
       ];
       for (const [reply, message] of cases) {
         const s = await serve(() => reply);
@@ -170,7 +172,7 @@ for (const provider of ['claude', 'chatgpt'] as const) {
       const url = `${s.url}${provider === 'chatgpt' ? '/v1' : ''}`;
       await saveEndpoint(provider, { url, model: 'm', key: null });
       await setSettings({ aiProvider: provider });
-      assert.equal((await askAi('q', {}, { provider, url })).suggestions[0]?.verdict, 'review');
+      assert.equal((await askAi('q', {}, { provider, url, model: 'm' })).suggestions[0]?.verdict, 'review');
     });
   });
 }
@@ -182,7 +184,9 @@ test('a question is not sent when its destination changed meanwhile', async () =
   await assert.rejects(askAi('q', {}, { provider: 'claude' }), /changed/);
   await assert.rejects(askAi('q', {}, { provider: 'chatgpt' }), /changed/);
   assert.equal(s.seen.length, 1);
-  await askAi('q', {}, { provider: 'chatgpt', url: saved.aiEndpoints.chatgpt?.url });
+  const url = saved.aiEndpoints.chatgpt?.url;
+  await assert.rejects(askAi('q', {}, { provider: 'chatgpt', url, model: 'other' }), /changed/);
+  await askAi('q', {}, { provider: 'chatgpt', url, model: 'm' });
   assert.equal(s.seen.length, 2);
 });
 
@@ -204,8 +208,31 @@ test('a slow test cannot bring back an endpoint that was removed meanwhile', asy
   await arrived;
   await setAiEndpoint('chatgpt', null);
   release();
-  await assert.rejects(pending, /newer change/);
+  await assert.rejects(pending, /changed while the test/);
   assert.deepEqual((await getSettings()).aiEndpoints, {});
+});
+
+test('a test that borrowed the old key cannot undo a key change', async () => {
+  let release = () => {};
+  let held: Promise<unknown> = Promise.resolve();
+  let hold = false;
+  const s = await serve(() => openai(GOOD));
+  const [answer] = s.server.listeners('request') as http.RequestListener[];
+  s.server.removeAllListeners('request');
+  s.server.on('request', (req, res) => {
+    if (!hold) return answer!(req, res);
+    hold = false;
+    release = () => answer!(req, res);
+  });
+  await setAiEndpoint('chatgpt', { url: s.url, model: 'm', key: 'old-key' });
+  hold = true;
+  held = setAiEndpoint('chatgpt', { url: s.url, model: 'm2' });
+  held.catch(() => undefined);
+  while (hold) await new Promise((r) => setTimeout(r, 5));
+  await setAiEndpoint('chatgpt', { url: s.url, model: 'm', key: 'new-key' });
+  release();
+  await assert.rejects(held, /changed while the test/);
+  assert.equal((await getEndpoint('chatgpt'))?.key, 'new-key');
 });
 
 test('the Claude deadline also covers a reply that never finishes', async () => {

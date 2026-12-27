@@ -52,10 +52,16 @@ const braces = (s: string) => s.slice(Math.max(0, s.indexOf('{')), s.lastIndexOf
 /** Reads the JSON object out of a reply that may be wrapped in thinking tags, a code fence or a sentence. */
 export function extractJson(reply: string): unknown {
   const text = reply.trim();
-  // some servers drop the opening tag, so what counts is the first closing one
-  const thinking = text.indexOf('</think>');
+  // some servers drop the opening tag, so what counts is the closing one; there can be more than one block
+  let start = 0;
+  do {
+    const close = text.indexOf('</think>', start);
+    if (close < 0) break;
+    start = close + '</think>'.length;
+    while (/\s/.test(text.charAt(start))) start++;
+  } while (text.startsWith('<think>', start));
   // untouched first: tags inside a valid answer are part of the answer
-  for (const candidate of [text, thinking >= 0 ? braces(text.slice(thinking + 8)) : '', braces(text)]) {
+  for (const candidate of [text, braces(text.slice(start)), braces(text)]) {
     try {
       return JSON.parse(candidate);
     } catch {

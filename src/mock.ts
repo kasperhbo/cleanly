@@ -452,6 +452,7 @@ export function createMockApi(): CleanlyApi {
   let startup = initialStartup();
   let apps = initialApps();
   let settings = initialSettings();
+  const endpointVersions = { claude: 0, chatgpt: 0 };
   const total = 512 * GB;
   let used = 389 * GB;
   const totalD = 1024 * GB;
@@ -688,7 +689,12 @@ export function createMockApi(): CleanlyApi {
     async setAiEndpoint(provider, input) {
       const url = input ? normalizeEndpointUrl(provider, input.url) : '';
       const model = input ? checkModel(input.model) : '';
+      const version = endpointVersions[provider];
+      if (!input) endpointVersions[provider]++;
       await (input ? wait(900, 1600) : wait(100, 300));
+      if (input && endpointVersions[provider]++ !== version) {
+        throw new Error('This endpoint was not saved, because it was changed while the test was running.');
+      }
       const aiEndpoints = { ...settings.aiEndpoints };
       const saved = aiEndpoints[provider];
       if (input) aiEndpoints[provider] = { url, model, hasKey: !!input.key?.trim() || (!!saved?.hasKey && sameServer(saved.url, url)) };
@@ -697,8 +703,12 @@ export function createMockApi(): CleanlyApi {
       return { ...settings };
     },
 
-    async askAi(question, context) {
-      const endpoint = settings.aiEndpoints[settings.aiProvider];
+    async askAi(question, context, destination) {
+      const provider = settings.aiProvider;
+      const endpoint = settings.aiEndpoints[provider];
+      if (destination.provider !== provider || destination.url !== endpoint?.url || destination.model !== endpoint?.model) {
+        throw new Error('The assistant settings changed while your question was being prepared, so it was not sent. Please ask again.');
+      }
       await wait(900, 1200);
       const safeJunk = (context.junk ?? []).filter((j) => j.size > 0);
       const bigOnes = (context.largeFiles ?? []).slice().sort((a, b) => b.size - a.size).slice(0, 3);
@@ -717,7 +727,7 @@ export function createMockApi(): CleanlyApi {
           ...bigOnes.map((f) => ({ path: f.path, verdict: 'review' as const, reason: `${gb(f.size)}, last changed ${Math.round((now - f.modified) / DAY)} days ago` })),
           { path: tilde(join(HOME, 'Documents')), verdict: 'keep' as const, reason: 'Your own work. Only remove files you recognize.' },
         ],
-        provider: settings.aiProvider,
+        provider,
         ...(endpoint ? { via: `${endpoint.model} · ${endpointHost(endpoint.url)}` } : {}),
       };
       return advice;

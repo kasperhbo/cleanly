@@ -148,8 +148,9 @@ export interface Settings {
 /** Where the user saw their question going when they pressed Send. */
 export interface AiDestination {
   provider: AiProvider;
-  /** the custom endpoint's address; left out for the official service */
+  /** the custom endpoint's address and model; left out for the official service */
   url?: string;
+  model?: string;
 }
 
 /** The fields setSettings accepts. Keys and endpoints have their own calls. */
