@@ -232,6 +232,18 @@ test('overlapping saves keep both endpoints', async () => {
   assert.deepEqual(Object.keys((await getSettings()).aiEndpoints).sort(), ['chatgpt', 'claude']);
 });
 
+test('ANTHROPIC_CUSTOM_HEADERS never reach a custom endpoint', async () => {
+  const s = await serve(() => claude(GOOD));
+  process.env.ANTHROPIC_CUSTOM_HEADERS = 'X-Other: other-secret\nAuthorization: Bearer other-secret';
+  try {
+    await setAiEndpoint('claude', { url: s.url, model: 'm', key: 'gateway-key' });
+  } finally {
+    delete process.env.ANTHROPIC_CUSTOM_HEADERS;
+  }
+  assert.equal(JSON.stringify(s.seen).includes('other-secret'), false);
+  assert.equal(s.seen[0]?.headers.authorization, 'Bearer gateway-key');
+});
+
 test('ANTHROPIC_BASE_URL cannot redirect the official key', async () => {
   const s = await serve(() => claude(GOOD));
   const realFetch = globalThis.fetch;
