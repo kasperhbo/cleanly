@@ -61,7 +61,7 @@ export function extractJson(reply: string): unknown {
     while (/\s/.test(text.charAt(start))) start++;
   } while (text.startsWith('<think>', start));
   // untouched first: tags inside a valid answer are part of the answer
-  for (const candidate of [text, braces(text.slice(start)), braces(text)]) {
+  for (const candidate of [text, braces(text.slice(start)), braces(text.slice(text.lastIndexOf('</think>') + 1)), braces(text)]) {
     try {
       return JSON.parse(candidate);
     } catch {
