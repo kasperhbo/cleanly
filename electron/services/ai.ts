@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { endpointHost } from '../../shared/aiEndpoint';
-import type { AiAdvice, AiContext, AiEndpointInput, AiProvider, Settings } from '../../shared/types';
+import type { AiAdvice, AiContext, AiDestination, AiEndpointInput, AiProvider, Settings } from '../../shared/types';
 import { askClaude } from './aiProviders/claude';
 import { askOpenAi } from './aiProviders/openai';
 import { getApiKey, getEndpoint, getSettings, prepareEndpoint, saveEndpoint, type Endpoint } from './settings';
@@ -153,22 +153,36 @@ const TEST_SYSTEM = 'This is a connection test. Reply with this JSON object and 
 
 const ask = (provider: AiProvider, req: ProviderRequest) => (provider === 'claude' ? askClaude(req) : askOpenAi(req));
 
+/** Numbers each change per provider, so a slow test cannot undo a change the user made after starting it. */
+let changes = 0;
+const lastSaved: Partial<Record<AiProvider, number>> = {};
+
 /** Tries the endpoint with a fixed question (no disk data) and saves it only when it gives a usable answer. */
 export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput | null): Promise<Settings> {
-  if (input === null) return saveEndpoint(provider, null);
+  const change = ++changes;
+  if (input === null) {
+    lastSaved[provider] = change;
+    return saveEndpoint(provider, null);
+  }
   const endpoint = await prepareEndpoint(provider, input);
   const raw = await ask(provider, { apiKey: '', endpoint, system: TEST_SYSTEM, user: 'Connection test' });
   parseAdvice(raw, new Set(), provider);
+  if (change < (lastSaved[provider] ?? 0)) throw new Error('This endpoint was not saved, because a newer change replaced it.');
+  lastSaved[provider] = change;
   return saveEndpoint(provider, endpoint);
 }
 
-export async function askAi(question: string, context: AiContext): Promise<AiAdvice> {
+export async function askAi(question: string, context: AiContext, destination: AiDestination): Promise<AiAdvice> {
   const q = typeof question === 'string' ? question.trim() : '';
   if (!q) throw new Error('Type a question for the assistant first.');
   if (q.length > MAX_QUESTION) throw new Error(`Please keep your question under ${MAX_QUESTION} characters.`);
 
   const { aiProvider } = await getSettings();
   const endpoint = await getEndpoint(aiProvider);
+  // the scan before a question takes a while; never send it somewhere the user did not see when they asked
+  if (destination?.provider !== aiProvider || destination.url !== endpoint?.url) {
+    throw new Error('The assistant settings changed while your question was being prepared, so it was not sent. Please ask again.');
+  }
   const apiKey = endpoint ? '' : await getApiKey(aiProvider);
   if (!endpoint && !apiKey) {
     throw new Error(

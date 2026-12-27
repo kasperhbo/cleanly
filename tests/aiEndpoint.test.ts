@@ -56,13 +56,21 @@ describe('address rules', () => {
     ['claude', 'https://openrouter.ai/api/v1/messages', 'https://openrouter.ai/api'],
     ['claude', 'https://ai.example.com/v1', 'https://ai.example.com'],
     ['claude', 'http://[::1]:8080', 'http://[::1]:8080'],
+    ['claude', 'https://ai.example.com/messages/v1/messages', 'https://ai.example.com/messages'],
   ];
-  for (const [p, raw, want] of ok) test(`${p}: ${raw.trim()}`, () => assert.equal(normalizeEndpointUrl(p, raw), want));
+  for (const [p, raw, want] of ok) {
+    test(`${p}: ${raw.trim()}`, () => {
+      assert.equal(normalizeEndpointUrl(p, raw), want);
+      // saved addresses are checked again on every start, which must not change them
+      assert.equal(normalizeEndpointUrl(p, want), want);
+    });
+  }
 
   for (const raw of [
     '', 'localhost:11434', 'ftp://localhost', 'file:///etc/passwd', 'http://ai.example.com', 'http://192.168.1.5:11434',
     'http://localhost.example.com', 'http://127.0.0.1.example.com', 'https://user:pass@ai.example.com', 'https://ai.example.com/?key=1',
-  ]) test(`refused: ${raw || '(empty)'}`, () => assert.throws(() => normalizeEndpointUrl('chatgpt', raw)));
+    `https://ai.example.com/${'é'.repeat(500)}`,
+  ]) test(`refused: ${raw.slice(0, 40) || '(empty)'}`, () => assert.throws(() => normalizeEndpointUrl('chatgpt', raw)));
 
   test('model names', () => {
     assert.equal(checkModel(' anthropic/claude:beta '), 'anthropic/claude:beta');
@@ -73,6 +81,10 @@ describe('address rules', () => {
 
 test('reads JSON wrapped in thinking tags, fences and prose', () => {
   assert.deepEqual(extractJson(`<think>{maybe}</think>Sure:\n\`\`\`json\n${GOOD}\n\`\`\``), JSON.parse(GOOD));
+  assert.deepEqual(extractJson(`I need {braces}</think>${GOOD}`), JSON.parse(GOOD));
+  const quoted = { answer: 'Keep <think>draft</think>.', suggestions: [] };
+  assert.deepEqual(extractJson(JSON.stringify(quoted)), quoted);
+  assert.deepEqual(extractJson(`<think>hm</think>\`\`\`json\n${JSON.stringify(quoted)}\n\`\`\``), quoted);
   assert.throws(() => extractJson('no json here'));
 });
 
@@ -88,7 +100,7 @@ for (const provider of ['claude', 'chatgpt'] as const) {
       assert.equal(readFileSync(path.join(app.getPath('userData'), 'endpoints.json'), 'utf8').includes('gateway-key'), false);
 
       await setSettings({ aiProvider: provider });
-      const advice = await askAi('What is safe?', {});
+      const advice = await askAi('What is safe?', {}, { provider, url: settings.aiEndpoints[provider]?.url });
       assert.equal(advice.via, `local-1 · ${new URL(s.url).host}`);
       assert.equal(s.seen.length, 2);
       for (const r of s.seen) {
@@ -155,12 +167,64 @@ for (const provider of ['claude', 'chatgpt'] as const) {
 
     test('an unlisted path is never "safe"', async () => {
       const s = await serve(() => wrap('{"answer":"a","suggestions":[{"path":"C:/Windows","verdict":"safe","reason":"r"}]}'));
-      await saveEndpoint(provider, { url: `${s.url}${provider === 'chatgpt' ? '/v1' : ''}`, model: 'm', key: null });
+      const url = `${s.url}${provider === 'chatgpt' ? '/v1' : ''}`;
+      await saveEndpoint(provider, { url, model: 'm', key: null });
       await setSettings({ aiProvider: provider });
-      assert.equal((await askAi('q', {})).suggestions[0]?.verdict, 'review');
+      assert.equal((await askAi('q', {}, { provider, url })).suggestions[0]?.verdict, 'review');
     });
   });
 }
+
+test('a question is not sent when its destination changed meanwhile', async () => {
+  const s = await serve(() => openai(GOOD));
+  const saved = await setAiEndpoint('chatgpt', { url: s.url, model: 'm' });
+  await setSettings({ aiProvider: 'chatgpt' });
+  await assert.rejects(askAi('q', {}, { provider: 'claude' }), /changed/);
+  await assert.rejects(askAi('q', {}, { provider: 'chatgpt' }), /changed/);
+  assert.equal(s.seen.length, 1);
+  await askAi('q', {}, { provider: 'chatgpt', url: saved.aiEndpoints.chatgpt?.url });
+  assert.equal(s.seen.length, 2);
+});
+
+test('a slow test cannot bring back an endpoint that was removed meanwhile', async () => {
+  let release = () => {};
+  const arrived = new Promise<void>((seen) => {
+    void serve(() => openai(GOOD)).then((s) => {
+      const listeners = s.server.listeners('request') as http.RequestListener[];
+      s.server.removeAllListeners('request');
+      s.server.on('request', (req, res) => {
+        release = () => listeners.forEach((l) => l(req, res));
+        seen();
+      });
+      pending = setAiEndpoint('chatgpt', { url: s.url, model: 'm' });
+      pending.catch(() => undefined);
+    });
+  });
+  let pending: Promise<unknown> = Promise.resolve();
+  await arrived;
+  await setAiEndpoint('chatgpt', null);
+  release();
+  await assert.rejects(pending, /newer change/);
+  assert.deepEqual((await getSettings()).aiEndpoints, {});
+});
+
+test('the Claude deadline also covers a reply that never finishes', async () => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.write('{');
+  });
+  servers.push(server);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const real = AbortSignal.timeout;
+  AbortSignal.timeout = () => real.call(AbortSignal, 200);
+  try {
+    await assert.rejects(askClaude({ apiKey: '', endpoint: { url, model: 'm', key: null }, system: 's', user: 'u' }), /took too long/);
+  } finally {
+    AbortSignal.timeout = real;
+    server.closeAllConnections();
+  }
+});
 
 test('overlapping saves keep both endpoints', async () => {
   const e = { url: 'http://localhost:1/v1', model: 'm', key: null };

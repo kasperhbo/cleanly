@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { checkModel, normalizeEndpointUrl } from '../../shared/aiEndpoint';
+import { checkModel, normalizeEndpointUrl, sameServer } from '../../shared/aiEndpoint';
 import type { AiEndpointInput, AiProvider, Background, Settings, Theme } from '../../shared/types';
 
 type StoredSettings = Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>;
@@ -254,8 +254,7 @@ export async function prepareEndpoint(provider: AiProvider, input: AiEndpointInp
   }
   if (typed) return { url, model, key: typed };
   const stored = (await loadEndpoints())[provider];
-  const sameServer = stored !== undefined && new URL(stored.url).origin === new URL(url).origin;
-  return { url, model, key: sameServer && stored.key ? decrypt(stored.key) : null };
+  return { url, model, key: stored?.key && sameServer(stored.url, url) ? decrypt(stored.key) : null };
 }
 
 export async function saveEndpoint(provider: AiProvider, endpoint: Endpoint | null): Promise<Settings> {

@@ -46,12 +46,16 @@ export function connectionError(url: string, timedOut: boolean): Error {
   return new Error(timedOut ? `${host} took too long to answer. Please try again.` : `Could not reach ${host}. Check that the address is right and the server is running.`);
 }
 
+/** From the first { to the last }, to drop a code fence or a sentence around the object. */
+const braces = (s: string) => s.slice(Math.max(0, s.indexOf('{')), s.lastIndexOf('}') + 1);
+
 /** Reads the JSON object out of a reply that may be wrapped in thinking tags, a code fence or a sentence. */
 export function extractJson(reply: string): unknown {
-  const text = reply.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  for (const candidate of [text, start >= 0 && end > start ? text.slice(start, end + 1) : '']) {
+  const text = reply.trim();
+  // some servers drop the opening tag, so what counts is the first closing one
+  const thinking = text.indexOf('</think>');
+  // untouched first: tags inside a valid answer are part of the answer
+  for (const candidate of [text, thinking >= 0 ? braces(text.slice(thinking + 8)) : '', braces(text)]) {
     try {
       return JSON.parse(candidate);
     } catch {

@@ -1,4 +1,4 @@
-import { checkModel, endpointHost, normalizeEndpointUrl } from '../shared/aiEndpoint';
+import { checkModel, endpointHost, normalizeEndpointUrl, sameServer } from '../shared/aiEndpoint';
 import type {
   AiAdvice,
   CleanResult,
@@ -686,18 +686,13 @@ export function createMockApi(): CleanlyApi {
     },
 
     async setAiEndpoint(provider, input) {
+      const url = input ? normalizeEndpointUrl(provider, input.url) : '';
+      const model = input ? checkModel(input.model) : '';
+      await (input ? wait(900, 1600) : wait(100, 300));
       const aiEndpoints = { ...settings.aiEndpoints };
-      if (input) {
-        const url = normalizeEndpointUrl(provider, input.url);
-        const saved = aiEndpoints[provider];
-        const keep = !!saved?.hasKey && new URL(saved.url).origin === new URL(url).origin;
-        const model = checkModel(input.model);
-        await wait(900, 1600);
-        aiEndpoints[provider] = { url, model, hasKey: !!input.key?.trim() || keep };
-      } else {
-        await wait(100, 300);
-        delete aiEndpoints[provider];
-      }
+      const saved = aiEndpoints[provider];
+      if (input) aiEndpoints[provider] = { url, model, hasKey: !!input.key?.trim() || (!!saved?.hasKey && sameServer(saved.url, url)) };
+      else delete aiEndpoints[provider];
       settings = { ...settings, aiEndpoints };
       return { ...settings };
     },

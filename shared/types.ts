@@ -145,6 +145,13 @@ export interface Settings {
   confirmBeforeClean: boolean;
 }
 
+/** Where the user saw their question going when they pressed Send. */
+export interface AiDestination {
+  provider: AiProvider;
+  /** the custom endpoint's address; left out for the official service */
+  url?: string;
+}
+
 /** The fields setSettings accepts. Keys and endpoints have their own calls. */
 export type SettingsPatch = Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>>;
 
@@ -222,7 +229,8 @@ export interface CleanlyApi {
   setApiKey(provider: AiProvider, key: string | null): Promise<Settings>;
   /** tests the endpoint and saves it only if it answers; null goes back to the official service */
   setAiEndpoint(provider: AiProvider, endpoint: AiEndpointInput | null): Promise<Settings>;
-  askAi(question: string, context: AiContext): Promise<AiAdvice>;
+  /** refuses to send when the assistant's settings no longer match `destination` */
+  askAi(question: string, context: AiContext, destination: AiDestination): Promise<AiAdvice>;
   tipsProfile(): Promise<TipsProfile>;
   startTip(req: TipRequest): Promise<{ url: string }>;
   sendFeedback(payload: FeedbackPayload): Promise<FeedbackResult>;
