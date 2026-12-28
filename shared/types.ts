@@ -137,6 +137,8 @@ export interface Settings {
   aiProvider: AiProvider;
   /** a provider listed here uses its custom endpoint instead of the official service */
   aiEndpoints: Partial<Record<AiProvider, AiEndpoint>>;
+  /** a custom endpoint was saved for these, but it cannot be read; the assistant sends nothing until the user chooses again */
+  brokenEndpoints: AiProvider[];
   hasClaudeKey: boolean;
   hasOpenAiKey: boolean;
   background: Background;
@@ -154,7 +156,7 @@ export interface AiDestination {
 }
 
 /** The fields setSettings accepts. Keys and endpoints have their own calls. */
-export type SettingsPatch = Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>>;
+export type SettingsPatch = Partial<Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints' | 'brokenEndpoints'>>;
 
 /** What the assistant may see: names, paths and sizes only, never file contents. */
 export interface AiContext {

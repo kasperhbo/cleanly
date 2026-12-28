@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -123,6 +124,11 @@ for (const provider of ['claude', 'chatgpt'] as const) {
       assert.equal(s.seen.length, 1);
     });
 
+    test('a reply that is too large is refused', async () => {
+      const s = await serve(() => wrap('x'.repeat(11 * 1024 * 1024)));
+      await assert.rejects(setAiEndpoint(provider, { url: s.url, model: 'm' }), /too large/);
+    });
+
     test('a question asked while a removal is being written is not sent', async () => {
       const s = await serve(() => wrap(GOOD));
       const url = (await setAiEndpoint(provider, { url: s.url, model: 'm' })).aiEndpoints[provider]?.url;
@@ -228,6 +234,27 @@ test('a question is not sent when its destination changed meanwhile', async () =
   await assert.rejects(askAi('q', {}, { provider: 'chatgpt', url, model: 'other' }), /changed/);
   await askAi('q', {}, { provider: 'chatgpt', url, model: 'm' });
   assert.equal(s.seen.length, 2);
+});
+
+test('a question is not sent when a removal starts while it waits for another change', async () => {
+  const s = await serve(() => openai(GOOD));
+  const url = (await setAiEndpoint('chatgpt', { url: s.url, model: 'm' })).aiEndpoints.chatgpt?.url;
+  await setSettings({ aiProvider: 'chatgpt' });
+  const { rename } = fs;
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  fs.rename = async (from, to) => held.then(() => rename(from, to));
+  try {
+    const other = saveEndpoint('claude', { url: 'http://localhost:1', model: 'm', key: null });
+    const question = assert.rejects(askAi('q', {}, { provider: 'chatgpt', url, model: 'm' }), /was not sent/);
+    await new Promise((done) => setImmediate(done));
+    const removal = setAiEndpoint('chatgpt', null);
+    release();
+    await Promise.all([other, question, removal]);
+  } finally {
+    fs.rename = rename;
+  }
+  assert.equal(s.seen.length, 1);
 });
 
 test('a slow test cannot bring back an endpoint that was removed meanwhile', async () => {

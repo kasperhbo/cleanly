@@ -1,7 +1,7 @@
 import { OPENAI_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
 import type { Endpoint } from '../settings';
-import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointChangedError, extractJson, rejectsSchema, statusError as endpointError } from './compat';
+import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointError, extractJson, limitedFetch, rejectsSchema, statusError as endpointError } from './compat';
 
 const ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const TIMEOUT_MS = 60_000;
@@ -23,7 +23,7 @@ const discard = (res: Response) => res.body?.cancel().catch(() => undefined);
 async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<unknown> {
   const signal = AbortSignal.timeout(CUSTOM_TIMEOUT_MS);
   const post = (extra: Record<string, unknown>) =>
-    fetch(`${endpoint.url}/chat/completions`, {
+    limitedFetch(`${endpoint.url}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(endpoint.key ? { authorization: `Bearer ${endpoint.key}` } : {}) },
       // no token limit: servers disagree on max_tokens or max_completion_tokens, and some reject the other one
@@ -58,7 +58,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
       }
     }
   } catch (err) {
-    if (err instanceof EndpointChangedError) throw err;
+    if (err instanceof EndpointError) throw err;
     throw connectionError(endpoint.url, signal.aborted);
   }
   if (!res.ok) {

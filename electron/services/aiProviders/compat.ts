@@ -29,15 +29,32 @@ export const ADVICE_SCHEMA = {
 /** A server or model without structured output usually rejects the request with one of these. */
 export const rejectsSchema = (status: number | undefined) => status === 400 || status === 422;
 
-export class EndpointChangedError extends Error {
-  constructor() {
-    super('The assistant settings changed in the meantime, so nothing more was sent. Please try again.');
-  }
-}
+/** Already worded for the user; the adapters pass it on as it is. */
+export class EndpointError extends Error {}
 
 /** Call before sending a request a second time: the user may have removed or changed the endpoint since the first. */
 export function assertCurrent(isCurrent: (() => boolean) | undefined): void {
-  if (isCurrent && !isCurrent()) throw new EndpointChangedError();
+  if (isCurrent && !isCurrent()) {
+    throw new EndpointError('The assistant settings changed in the meantime, so nothing more was sent. Please try again.');
+  }
+}
+
+/** Far more than any answer needs; a reply is held in memory, so a server must not decide its size. */
+const MAX_REPLY_BYTES = 10 * 1024 * 1024;
+
+/** fetch for custom endpoints: reading the reply fails once it gets too big. */
+export async function limitedFetch(input: string | URL | Request, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, init);
+  if (!res.body) return res;
+  let received = 0;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (received > MAX_REPLY_BYTES) controller.error(new EndpointError('The server sent a reply that is too large.'));
+      else controller.enqueue(chunk);
+    },
+  });
+  return new Response(res.body.pipeThrough(counter), { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
 export function statusError(url: string, model: string, status: number | undefined): Error {

@@ -176,6 +176,8 @@ export async function setAiEndpoint(provider: AiProvider, input: AiEndpointInput
   return commitEndpoint(provider, endpoint);
 }
 
+const CHANGED = 'The assistant settings changed while your question was being prepared, so it was not sent. Please ask again.';
+
 export async function askAi(question: string, context: AiContext, destination: AiDestination): Promise<AiAdvice> {
   const q = typeof question === 'string' ? question.trim() : '';
   if (!q) throw new Error('Type a question for the assistant first.');
@@ -188,7 +190,7 @@ export async function askAi(question: string, context: AiContext, destination: A
   const endpoint = await getEndpoint(aiProvider);
   // the scan before a question takes a while; never send it somewhere the user did not see when they asked
   if (destination?.provider !== aiProvider || destination.url !== endpoint?.url || destination.model !== endpoint?.model) {
-    throw new Error('The assistant settings changed while your question was being prepared, so it was not sent. Please ask again.');
+    throw new Error(CHANGED);
   }
   const apiKey = endpoint ? '' : await getApiKey(aiProvider);
   if (!endpoint && !apiKey) {
@@ -209,6 +211,8 @@ export async function askAi(question: string, context: AiContext, destination: A
     '</cleanly_data>',
   ].join('\n');
 
+  // a change may have started after the wait above
+  if (versions[aiProvider] !== version) throw new Error(CHANGED);
   const raw = await ask(aiProvider, {
     apiKey: apiKey ?? '',
     endpoint: endpoint ?? undefined,

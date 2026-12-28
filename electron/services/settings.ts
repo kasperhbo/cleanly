@@ -4,10 +4,10 @@ import path from 'node:path';
 import { checkModel, normalizeEndpointUrl, sameServer } from '../../shared/aiEndpoint';
 import type { AiEndpointInput, AiProvider, Background, Settings, Theme } from '../../shared/types';
 
-type StoredSettings = Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints'>;
+type StoredSettings = Omit<Settings, 'hasClaudeKey' | 'hasOpenAiKey' | 'aiEndpoints' | 'brokenEndpoints'>;
 type StoredKeys = Partial<Record<AiProvider, string>>;
-/** The key sits next to the address it belongs to and is written with it, so it can never end up at another server. */
-type StoredEndpoints = Partial<Record<AiProvider, { url: string; model: string; key?: string }>>;
+/** The key sits next to the address it belongs to and is written with it, so it can never end up at another server. Null = one was saved but cannot be read. */
+type StoredEndpoints = Partial<Record<AiProvider, { url: string; model: string; key?: string } | null>>;
 
 /** Main-process only: a validated endpoint with its key in plain text. */
 export interface Endpoint {
@@ -133,11 +133,19 @@ async function loadKeys(): Promise<StoredKeys> {
   return keys;
 }
 
-async function loadEndpoints(): Promise<StoredEndpoints> {
-  if (cachedEndpoints) return cachedEndpoints;
-  const raw = await readJson(endpointsFile());
+/** `text` is the file's content, or null when there is a file that cannot be read. */
+export function parseEndpoints(text: string | null): StoredEndpoints {
+  let raw: unknown = null;
+  try {
+    if (text !== null) raw = JSON.parse(text);
+  } catch {
+    // damaged: handled like a file that cannot be read
+  }
   const endpoints: StoredEndpoints = {};
   for (const p of PROVIDERS) {
+    if (isRecord(raw) && raw[p] === undefined) continue;
+    // there was a choice here, so never fall back to the official service without telling the user
+    endpoints[p] = null;
     const e = isRecord(raw) ? raw[p] : null;
     if (!isRecord(e) || typeof e.url !== 'string' || typeof e.model !== 'string') continue;
     try {
@@ -147,11 +155,24 @@ async function loadEndpoints(): Promise<StoredEndpoints> {
         ...(typeof e.key === 'string' && e.key ? { key: e.key } : {}),
       };
     } catch {
-      // an address that is not allowed is ignored
+      // an address that is not allowed stays unusable
     }
   }
-  cachedEndpoints = endpoints;
   return endpoints;
+}
+
+async function loadEndpoints(): Promise<StoredEndpoints> {
+  if (cachedEndpoints) return cachedEndpoints;
+  let text: string | null;
+  try {
+    text = await fs.readFile(endpointsFile(), 'utf8');
+  } catch (err) {
+    // not cached when the file exists but is locked or unreadable, so the next call tries again
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return parseEndpoints(null);
+    text = '{}';
+  }
+  // a save may have finished while the file was being read
+  return (cachedEndpoints ??= parseEndpoints(text));
 }
 
 function encryptionReady(): boolean {
@@ -168,7 +189,8 @@ async function toPublic(): Promise<Settings> {
     const e = endpoints[p];
     if (e) aiEndpoints[p] = { url: e.url, model: e.model, hasKey: Boolean(e.key) };
   }
-  return { ...s, aiEndpoints, hasClaudeKey: Boolean(keys.claude), hasOpenAiKey: Boolean(keys.chatgpt) };
+  const brokenEndpoints = PROVIDERS.filter((p) => endpoints[p] === null);
+  return { ...s, aiEndpoints, brokenEndpoints, hasClaudeKey: Boolean(keys.claude), hasOpenAiKey: Boolean(keys.chatgpt) };
 }
 
 export async function getSettings(): Promise<Settings> {
@@ -235,6 +257,9 @@ export async function getApiKey(provider: AiProvider): Promise<string | null> {
 /** Main-process only. The custom endpoint in use for this provider, or null for the official service. */
 export async function getEndpoint(provider: AiProvider): Promise<Endpoint | null> {
   const stored = (await loadEndpoints())[provider];
+  if (stored === null) {
+    throw new Error('Your custom endpoint could not be read, so nothing was sent. Set it up again in Settings, or choose Use official there.');
+  }
   return stored ? { url: stored.url, model: stored.model, key: stored.key ? decrypt(stored.key) : null } : null;
 }
 
