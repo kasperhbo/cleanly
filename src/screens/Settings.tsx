@@ -134,9 +134,11 @@ interface KeyRowProps {
   keyUrl: string;
   has: boolean;
   endpoint?: AiEndpoint;
+  /** an endpoint was saved, but it cannot be read */
+  broken: boolean;
 }
 
-function KeyRow({ id, name, api: apiName, keyUrl, has, endpoint }: KeyRowProps) {
+function KeyRow({ id, name, api: apiName, keyUrl, has, endpoint, broken }: KeyRowProps) {
   const { setApiKey, setAiEndpoint, toast } = useStore();
   const [editing, setEditing] = useState(false);
   const [editingEndpoint, setEditingEndpoint] = useState(false);
@@ -169,7 +171,14 @@ function KeyRow({ id, name, api: apiName, keyUrl, has, endpoint }: KeyRowProps) 
     }
   };
 
-  const connected = has || !!endpoint;
+  const connected = !broken && (has || !!endpoint);
+  const status = broken
+    ? 'The saved endpoint could not be read'
+    : endpoint
+      ? `${endpoint.model} on ${endpointHost(endpoint.url)}`
+      : has
+        ? 'Key saved on this computer'
+        : 'No key yet';
 
   return (
     <div className="sy-opt col">
@@ -179,18 +188,18 @@ function KeyRow({ id, name, api: apiName, keyUrl, has, endpoint }: KeyRowProps) 
         </span>
         <div className="grow">
           <b>{name}</b>
-          <small className="sy-ellipsis">{endpoint ? `${endpoint.model} on ${endpointHost(endpoint.url)}` : has ? 'Key saved on this computer' : 'No key yet'}</small>
+          <small className="sy-ellipsis">{status}</small>
         </div>
-        <span className={`tag${connected ? ' safe' : ''}`}>{endpoint ? 'Custom endpoint' : has ? 'Connected' : 'Not set'}</span>
+        <span className={`tag${connected ? ' safe' : ''}`}>{broken ? 'Needs setup' : endpoint ? 'Custom endpoint' : has ? 'Connected' : 'Not set'}</span>
         {busy && !editing ? (
           <span className="spinner" />
         ) : (
           !editing &&
           !editingEndpoint &&
-          (endpoint ? (
+          (endpoint || broken ? (
             <>
               <button type="button" className="btn small" onClick={() => setEditingEndpoint(true)}>
-                Edit
+                {broken ? 'Set up again' : 'Edit'}
               </button>
               <button type="button" className="btn small ghost" onClick={() => void useOfficial()}>
                 Use official
@@ -393,6 +402,7 @@ export default function Settings() {
               {...p}
               has={p.id === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey}
               endpoint={settings.aiEndpoints[p.id]}
+              broken={settings.brokenEndpoints.includes(p.id)}
             />
           ))}
           <p className="sy-privacy" style={{ margin: '8px 0 0' }}>

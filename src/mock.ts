@@ -416,6 +416,7 @@ function initialSettings(): Settings {
   return {
     aiProvider: 'claude',
     aiEndpoints: {},
+    brokenEndpoints: [],
     hasClaudeKey: false,
     hasOpenAiKey: false,
     background: 'mist',

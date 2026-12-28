@@ -111,7 +111,10 @@ export default function Assistant() {
   const nextId = useRef(1);
 
   const provider = settings?.aiProvider ?? 'claude';
-  const ready = !!settings && (!!settings.aiEndpoints[provider] || (provider === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey));
+  // with an unreadable endpoint, asking explains the problem; adding an official key would not solve it
+  const ready =
+    !!settings &&
+    (!!settings.aiEndpoints[provider] || settings.brokenEndpoints.includes(provider) || (provider === 'claude' ? settings.hasClaudeKey : settings.hasOpenAiKey));
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });

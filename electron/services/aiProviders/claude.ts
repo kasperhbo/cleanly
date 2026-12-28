@@ -3,7 +3,7 @@ import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
 import { CLAUDE_MODEL } from '../../config';
 import type { ProviderRequest } from '../ai';
 import type { Endpoint } from '../settings';
-import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointChangedError, extractJson, rejectsSchema, statusError } from './compat';
+import { ADVICE_SCHEMA, assertCurrent, connectionError, CUSTOM_TIMEOUT_MS, EndpointError, extractJson, limitedFetch, rejectsSchema, statusError } from './compat';
 
 const OFFICIAL_URL = 'https://api.anthropic.com';
 
@@ -40,6 +40,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
     defaultHeaders: endpoint.key ? { 'x-api-key': endpoint.key } : undefined,
     // a redirect would hand the file list to a server the user did not choose
     fetchOptions: { redirect: 'manual' },
+    fetch: limitedFetch,
     timeout: CUSTOM_TIMEOUT_MS,
     maxRetries: 0,
   });
@@ -62,7 +63,7 @@ async function askCompatible(endpoint: Endpoint, req: ProviderRequest): Promise<
       response = await client.messages.create(params, { signal });
     }
   } catch (err) {
-    if (err instanceof EndpointChangedError) throw err;
+    if (err instanceof EndpointError) throw err;
     if (signal.aborted) throw connectionError(endpoint.url, true);
     if (err instanceof Anthropic.APIConnectionError) {
       throw connectionError(endpoint.url, err instanceof Anthropic.APIConnectionTimeoutError);
